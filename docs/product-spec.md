@@ -22,7 +22,10 @@ or create catch-up work because time passed.
 - Opening the app after several days creates one new session, not empty sessions
   for the skipped dates.
 - The reading day changes at 4:00 a.m. local time by default. The hour is
-  configurable from 0 through 23.
+  configurable from 0 through 23. Moving the boundary later never rewinds
+  a session already started today. A backup of that session can be restored
+  immediately, even before the new hour. Dates after the local civil date
+  are rejected.
 - A new guest profile, and a new Google-account profile with no guest progress
   to adopt, starts at Day 1: Matthew 1, Genesis 1, Romans 1, 1 Thessalonians 1,
   Job 1, Psalm 1, Proverbs 1, Joshua 1, Isaiah 1, and Acts 1.
