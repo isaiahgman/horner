@@ -5,6 +5,8 @@ import { LIST_IDS } from "../domain/lists.js";
 import {
   completeNextAdditionalChapter,
   createInitialState,
+  rebaseReadingState,
+  resetReadingState,
   setCompletion,
 } from "../domain/state.js";
 import type { ReadingSession, ReadingState } from "../domain/state.js";
@@ -69,6 +71,7 @@ import {
   claimLegacyReadingState,
   clearExplicitSignInIntent,
   clearPendingGuestAdoption,
+  commitReadingReplacement,
   EXPLICIT_SIGN_IN_INTENT_TTL_MS,
   GUEST_READING_STATE_SCOPE,
   loadReadingState,
@@ -286,6 +289,42 @@ describe("reading-state scopes", () => {
     expect(await loadReadingState(GUEST_READING_STATE_SCOPE)).toEqual(replacement);
     expect(await loadReadingState(userScope)).toEqual(user);
     expect([...dexieMock.records.keys()].sort()).toEqual(["guest", userScope]);
+  });
+
+  it.each(["reset", "import"])("does not replay a rejected %s on next launch", async (action) => {
+    const scope = GUEST_READING_STATE_SCOPE;
+    const original = stateAt(1);
+    await saveReadingState(scope, original);
+    const replacement = action === "reset"
+      ? resetReadingState(original, new Date("2026-08-03T12:00:00"))
+      : rebaseReadingState(stateAt(2), original.revision);
+
+    dexieMock.failNextPut = true;
+    await expect(commitReadingReplacement(scope, replacement)).rejects.toThrow(/IndexedDB failure/);
+
+    expect(await loadReadingState(scope)).toEqual(original);
+    expect(dexieMock.records.get(scope)?.state).toEqual(original);
+  });
+
+  it("keeps the last journaled reading if a replacement fails, then clears it on success", async () => {
+    const scope = userReadingStateScope("firebase-user_1");
+    const original = stateAt(1);
+    const latest = stateAt(2);
+    const replacement = resetReadingState(latest, new Date("2026-08-03T12:00:00"));
+    await saveReadingState(scope, original);
+    dexieMock.failNextPut = true;
+    await expect(saveReadingState(scope, latest)).rejects.toThrow(/IndexedDB failure/);
+    const pending = localStorage.getItem(USER_PENDING_STATE_KEY);
+    expect(pending).not.toBeNull();
+
+    dexieMock.failNextPut = true;
+    await expect(commitReadingReplacement(scope, replacement)).rejects.toThrow(/IndexedDB failure/);
+    expect(localStorage.getItem(USER_PENDING_STATE_KEY)).toBe(pending);
+    expect(dexieMock.records.get(scope)?.state).toEqual(original);
+
+    await commitReadingReplacement(scope, replacement);
+    expect(localStorage.getItem(USER_PENDING_STATE_KEY)).toBeNull();
+    expect(await loadReadingState(scope)).toEqual(replacement);
   });
 
   it("uses separate write-ahead journals and recovers only the failed scope", async () => {

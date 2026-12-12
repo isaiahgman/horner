@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   completeNextAdditionalChapter,
   createInitialState,
+  createSession,
+  DEFAULT_ROLLOVER_HOUR,
   rolloverIfNeeded,
   setCompletion,
 } from "../domain/state.js";
@@ -34,6 +36,37 @@ describe("cloud reconciliation", () => {
       revision: 0,
     };
     expect(decideReconciliation(local, remote)).toBe("remote");
+  });
+
+  it("preserves a choice for an unmarked legacy profile at a later chapter", () => {
+    const remote = createInitialState(NOW);
+    // A legacy profile without a stored revision normalizes to revision zero.
+    const cursors = { ...remote.cursors, gospels: 23 };
+    const local = {
+      ...remote,
+      cursors,
+      activeSession: createSession(remote.activeSession.readingDate, cursors),
+    };
+
+    expect(decideReconciliation(local, remote)).toBe("conflict");
+    const kept = resolveLoadedCloudState(
+      local,
+      { state: remote, needsMigration: false },
+      NOW,
+      "local",
+    );
+    expect(kept.state.activeSession.chapters.gospels).toBe("matthew:24");
+    expect(kept.state.revision).toBe(1);
+    expect(kept.upload).toBe(true);
+  });
+
+  it.each([
+    { rolloverHour: 0 },
+    { rolloverHour: DEFAULT_ROLLOVER_HOUR, preferredBibleUrl: "https://example.com/" },
+  ])("preserves a choice for custom settings at revision zero %#", (settings) => {
+    const local = createInitialState(NOW, settings);
+    const remote = createInitialState(NOW);
+    expect(decideReconciliation(local, remote)).toBe("conflict");
   });
 
   it("requires an explicit choice for equal-revision divergent progress", () => {

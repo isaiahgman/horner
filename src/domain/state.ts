@@ -113,9 +113,13 @@ export function readingDateFor(now: Date, rolloverHour: number): string {
     throw new RangeError("now must be a valid Date");
   }
 
-  const shifted = new Date(now);
-  shifted.setHours(shifted.getHours() - rolloverHour);
-  return localDateKey(shifted);
+  if (now.getHours() >= rolloverHour) return localDateKey(now);
+
+  // Subtracting wall-clock hours can land in a skipped hour and normalize
+  // back into today. Use the last instant before today's local midnight.
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  return localDateKey(new Date(midnight.getTime() - 1));
 }
 
 export function createSession(

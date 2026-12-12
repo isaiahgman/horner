@@ -20,7 +20,12 @@ import {
 export const MAX_BACKUP_HISTORY_SESSIONS = MAX_READING_HISTORY_SESSIONS;
 
 const LEGACY_SCHEMA_VERSION = 1;
+// Restoring a file must leave room for rollover, rebasing and future saves.
+// Reserve half the safe counter range for those mutations on the destination.
+const MAX_IMPORT_REVISION = Math.floor(Number.MAX_SAFE_INTEGER / 2);
 const MAX_PREFERRED_BIBLE_URL_LENGTH = 2_048;
+// Match the HTTPS form accepted by validPreferredBibleUrl in firestore.rules.
+const PREFERRED_BIBLE_URL_PATTERN = /^https:\/\/[^/?#]+(?:[/?#].*)?$/i;
 const LIST_ID_SET = new Set<string>(LIST_IDS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -144,6 +149,15 @@ function normalizePreferredBibleUrl(value: unknown): string | undefined {
     if (url.protocol !== "https:") {
       throw new Error("unsupported scheme");
     }
+    // URL accepts shorthand such as "https:example.com". Only rewrite a
+    // nonstandard spelling, and keep older stored values readable if the
+    // expanded URL would exceed the length limit.
+    if (
+      !PREFERRED_BIBLE_URL_PATTERN.test(value) &&
+      url.href.length <= MAX_PREFERRED_BIBLE_URL_LENGTH
+    ) {
+      return url.href;
+    }
   } catch {
     throw new Error("The preferred Bible URL must be a valid HTTPS URL");
   }
@@ -226,7 +240,8 @@ export function normalizeReadingState(value: unknown): ReadingState {
       `Backup history exceeds ${MAX_BACKUP_HISTORY_SESSIONS.toLocaleString("en-US")} sessions`,
     );
   }
-  const history = value.history.map((session, index) =>
+  // IndexedDB can preserve sparse arrays. Validate even a missing entry.
+  const history = Array.from(value.history, (session, index) =>
     normalizeSession(session, `History session ${index + 1}`, schemaVersion),
   );
 
@@ -249,6 +264,18 @@ export function normalizeReadingState(value: unknown): ReadingState {
 
 export function parseBackupJson(json: string, now: Date = new Date()): ReadingState {
   const state = normalizeReadingState(JSON.parse(json) as unknown);
+  if (state.revision > MAX_IMPORT_REVISION) {
+    throw new Error(
+      "This backup's revision is too high to save future progress safely. Choose an earlier backup.",
+    );
+  }
+  const { preferredBibleUrl } = state.settings;
+  if (
+    preferredBibleUrl !== undefined &&
+    !PREFERRED_BIBLE_URL_PATTERN.test(preferredBibleUrl)
+  ) {
+    throw new Error("The backup's preferred Bible URL is too long in standard HTTPS form.");
+  }
   // Moving the boundary later can leave a valid session on today's civil
   // date before the new hour. Like rollover, never wind that session back.
   const localToday = readingDateFor(now, 0);

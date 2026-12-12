@@ -141,6 +141,18 @@ describe("backup validation", () => {
     },
   );
 
+  it.each([Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER - 2])(
+    "blocks a file revision of %i that could leave the restored profile unable to advance",
+    (revision) => {
+      const backup = mutableBackup(createInitialState(AUGUST_3));
+      backup.revision = revision;
+      expect(() => parseValue(backup, AUGUST_3)).toThrow(/revision is too high/);
+      expect(() => parseValue(backup, AUGUST_4)).toThrow(/revision is too high/);
+      // Existing local and cloud copies must remain readable.
+      expect(normalizeReadingState(backup).revision).toBe(revision);
+    },
+  );
+
   it.each([
     "2026-02-29",
     "2026-04-31",
@@ -229,6 +241,12 @@ describe("backup validation", () => {
     expect(() => parseValue(equalToActive)).toThrow(/unique, strictly increasing/);
   });
 
+  it("rejects a missing session in a sparse history read from local storage", () => {
+    const backup = mutableBackup(stateWithTwoHistorySessions());
+    delete backup.history[1];
+    expect(() => normalizeReadingState(backup)).toThrow(/History session 2/);
+  });
+
   it("rejects a history completion that cannot lead to the next session", () => {
     const backup = mutableBackup(stateWithTwoHistorySessions());
     backup.history[0]!.completedCounts.gospels = 0;
@@ -280,6 +298,32 @@ describe("backup validation", () => {
     state = setCompletion(state, "acts", true);
     state = rolloverIfNeeded(state, AUGUST_4);
     expect(parseBackupJson(serializeBackup(state), AUGUST_5)).toEqual(state);
+  });
+
+  it.each([
+    "https:example.com/read",
+    "https:///example.com/read",
+    "  https://example.com/read  ",
+    "https://example.com/re\nad",
+  ])("repairs a browser-accepted URL that would block cloud saves: %j", (url) => {
+    const backup = mutableBackup(createInitialState(AUGUST_3));
+    backup.settings.preferredBibleUrl = url;
+    expect(parseValue(backup).settings.preferredBibleUrl).toBe("https://example.com/read");
+  });
+
+  it("preserves an already supported URL exactly, including case and Unicode", () => {
+    const backup = mutableBackup(createInitialState(AUGUST_3));
+    const url = "HTTPS://EXAMPLE.COM/ö";
+    backup.settings.preferredBibleUrl = url;
+    expect(parseValue(backup).settings.preferredBibleUrl).toBe(url);
+  });
+
+  it("keeps stored progress readable when the corrected URL exceeds the import limit", () => {
+    const backup = mutableBackup(createInitialState(AUGUST_3));
+    const url = `https:example.com/${"a".repeat(2_030)}`;
+    backup.settings.preferredBibleUrl = url;
+    expect(normalizeReadingState(backup).settings.preferredBibleUrl).toBe(url);
+    expect(() => parseValue(backup)).toThrow(/preferred Bible URL/);
   });
 
   it.each([
