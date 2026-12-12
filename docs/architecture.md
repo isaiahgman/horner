@@ -71,7 +71,15 @@ synchronous localStorage write-ahead journal uses the same scope partition and
 closes the small page-close window before IndexedDB commits; it is
 revision-checked, replayed at startup when newer, and removed after the matching
 IndexedDB write succeeds. Import, reset, and ordinary mutations replace only
-the active profile. Firestore protects account state from clearing all browser
+the active profile. Import and reset await the actual IndexedDB commit and
+leave earlier journal entries alone until it succeeds. Staging a destructive
+replacement in the journal would let a failed operation replay on reload.
+Returning from a file picker can trigger a cloud refresh, so import waits for
+that refresh before downloading a safety copy and rebasing the incoming
+revision. File imports reserve the upper half of the safe integer range for
+future revisions. Existing cloud and local records retain the full range.
+
+Firestore protects account state from clearing all browser
 data or replacing the device.
 
 A failed local-profile read is not evidence that the profile is empty. The app
@@ -132,13 +140,19 @@ Synchronization follows these rules:
   the pending record is cleared only after a committed create or after an
   existing remote copy has been selected and stored locally. Ordinary cloud
   writes are suppressed while this marker exists; local reading remains
-  available, and reconciliation uses the latest scoped device revision. A
+  available, and reconciliation uses the latest scoped device revision.
+  Once an account document is known to exist, failed local adoption cleanup
+  pauses edits with an explicit reload action. This keeps a retained marker
+  from silently suppressing later writes. A
   short-lived, token-checked localStorage intent is staged before the Google
   popup so another open tab makes the same adoption decision; it contains no
   reading data and expires after ten minutes.
 - Compare stored copies before applying a reading-day rollover. If only one
   copy has the greater revision, keep that copy. If equally revised copies
   differ, ask which one to keep and rebase the selected device copy.
+  A fresh revision-zero local copy can yield to the server automatically only
+  when every cursor, setting and completion is at its default and history is
+  empty. This preserves the choice for unmarked legacy reading positions.
 - Reconcile after authentication and whenever an authenticated app regains
   focus, becomes visible, or returns online. Reconciliation is single-flight,
   blocks reading mutations while it is selecting a copy, waits for this
@@ -254,6 +268,12 @@ changes to deployment credentials, permissions, reading data, or sync behavior.
 References: [Vite 8 migration](https://vite.dev/guide/migration),
 [build targets](https://vite.dev/config/build-options#build-target), and
 [Rolldown code splitting](https://rolldown.rs/reference/OutputOptions.codeSplitting).
+
+Two version-specific npm overrides cover transitive advisories while keeping
+Node 22 support. Firestore 4.17.2 uses gRPC JS 1.13.7 for Node and Workbox
+Build 7.4.1 uses glob 15.0.3 during precache generation. Revisit both pins on
+parent-package upgrades. Check the emulator, audit and offline browser reloads
+after changing them.
 
 ## Verification environments
 

@@ -41,7 +41,9 @@ chapter link opens the matching passage on ESV.org in a new tab. A separate
 Apple Books shortcut on Today opens the ESV Reader’s Bible edition. Checking a
 core row leaves all ten references in place for the entire session. The count
 and progress bar remain out of ten; any additional chapters are reported in a
-separate, quieter total. The progress bar has ten segments. Both the chapter
+separate, quieter total. The branch fills one leaf for each of the ten core
+chapters. Completion summaries appear below the list so a checkmark never
+moves the next tap target or obscures it with a notification. Both the chapter
 reference and its arrow open the passage. The checkbox and continuation
 control have separate touch targets. Tapping the device or cloud status opens
 Settings. Each navigation destination opens at the top.
@@ -52,7 +54,9 @@ and progress sit alongside the list, with navigation in the masthead. The
 illustration and both styles of EB Garamond are bundled for offline use.
 
 A completed core row offers a per-list continuation control. Opening it reveals
-the next three consecutive references without changing progress. Additional
+the next three consecutive references without changing progress. Opening
+the panel brings the next available checkbox above the phone navigation.
+Collapsing the panel returns keyboard focus to the button that opened it. Additional
 completion is a gap-free prefix: only the next unread chapter can be added and
 only the most recently added chapter can be undone. Further groups of three are
 revealed explicitly, so a completed group never changes under a second tap.
