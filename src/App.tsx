@@ -236,6 +236,7 @@ function SessionRows({
         const checked = coreCompleted(session, listId);
         const additional = additionalCompletedCount(session, listId);
         const canContinue = checked && Boolean(onContinue);
+        const expanded = expandedListId === listId;
         const continuationId = `continue-${session.readingDate}-${listId}`;
         return (
           <div className="chapter-section" key={listId}>
@@ -267,15 +268,16 @@ function SessionRows({
                 <button
                   className="continue-button"
                   type="button"
-                  aria-expanded={expandedListId === listId}
-                  aria-controls={expandedListId === listId ? continuationId : undefined}
-                  aria-label={additional > 0
-                    ? `Continue ${READING_LIST_BY_ID[listId].name}; ${additional} additional ${additional === 1 ? "chapter" : "chapters"} read`
-                    : `Read more from ${READING_LIST_BY_ID[listId].name}`}
+                  aria-expanded={expanded}
+                  aria-controls={expanded ? continuationId : undefined}
+                  aria-label={expanded
+                    ? `Show less from ${READING_LIST_BY_ID[listId].name}`
+                    : additional > 0
+                      ? `Continue ${READING_LIST_BY_ID[listId].name}; ${additional} additional ${additional === 1 ? "chapter" : "chapters"} read`
+                      : `Read more from ${READING_LIST_BY_ID[listId].name}`}
                   onClick={() => onContinue?.(listId)}
                 >
-                  <strong aria-hidden="true">{expandedListId === listId ? "−" : additional > 0 ? `+${additional}` : "+"}</strong>
-                  <span aria-hidden="true">{expandedListId === listId ? "Less" : "More"}</span>
+                  <span>{expanded ? "Less" : additional > 0 ? `+${additional}` : "More"}</span>
                 </button>
               ) : (
                 <OpenArrow />
@@ -327,7 +329,6 @@ function AdditionalChapterRow({
           <CheckMark checked={checked} />
         </button>
         <div className="additional-copy">
-          <span id={positionId}>Additional chapter {offset}</span>
           <a
             href={link.href}
             target={link.target}
@@ -338,6 +339,7 @@ function AdditionalChapterRow({
           >
             {reference.label}
           </a>
+          <span id={positionId} className="list-name">Additional chapter {offset}</span>
         </div>
         <OpenArrow />
       </div>
@@ -407,10 +409,7 @@ function AdditionalReadingPanel({
       aria-labelledby={headingId}
     >
       <div className="continuation-heading">
-        <div>
-          <p className="eyebrow">Beyond today&apos;s ten</p>
-          <h3 id={headingId}>{listName}</h3>
-        </div>
+        <h3 id={headingId}>More from {listName}</h3>
         <span role="status">{additional} today</span>
       </div>
 
@@ -422,7 +421,6 @@ function AdditionalReadingPanel({
           onClick={onToggleEarlier}
         >
           {showEarlier ? "Hide" : "Show"} {compactedCount} earlier additional {compactedCount === 1 ? "chapter" : "chapters"}
-          <span aria-hidden="true">{showEarlier ? "⌃" : "⌄"}</span>
         </button>
       )}
 
@@ -488,7 +486,7 @@ function HistoryCard({ session, children }: {
             {additional > 0 ? ` · +${additional} more` : ""}
           </small>
         </span>
-        <span aria-hidden="true">⌄</span>
+        <span className="history-toggle" aria-hidden="true" />
       </summary>
       {open && children}
     </details>
@@ -537,7 +535,7 @@ function HistoryAdditionalReading({
               <span>{READING_LIST_BY_ID[listId].name}</span>
               <small>
                 +{additional} {additional === 1 ? "chapter" : "chapters"}
-                <span aria-hidden="true">⌄</span>
+                <span className="history-toggle" aria-hidden="true" />
               </small>
             </summary>
             {openLists.has(listId) && (
@@ -1284,7 +1282,7 @@ export function App() {
     return (
       <main className="loading">
         {profileOpenError ? (
-          <section className="setting-card stack" role="alert">
+          <section className="setting-card" role="alert">
             <h1>Saved progress couldn’t be opened</h1>
             <p>{profileOpenError}</p>
             <button type="button" onClick={() => window.location.reload()}>
@@ -1828,7 +1826,7 @@ export function App() {
                 </>
               )}
             </div>}
-            <div className="setting-card">
+            <div className="setting-card preference">
               <label htmlFor="appearance">Appearance</label>
               <select
                 id="appearance"
@@ -1844,7 +1842,7 @@ export function App() {
                 <option value="system">System</option>
               </select>
             </div>
-            <div className="setting-card">
+            <div className="setting-card preference">
               <label htmlFor="rollover">Reading day begins</label>
               <select
                 id="rollover"
@@ -1865,15 +1863,35 @@ export function App() {
                 ))}
               </select>
             </div>
-            <div className="setting-card stack">
-              <div><strong>Portable backup</strong><p>{isQaPreview ? "Export synthetic test progress only. Do not use this temporary preview for personal reading." : "Save a copy of your progress or restore one from a JSON file."}</p></div>
-              <button type="button" onClick={exportBackup}>Export JSON backup</button>
-              {!isQaPreview && <>
-                <button type="button" onClick={() => importInputRef.current?.click()} disabled={reconciling}>Import JSON backup</button>
-                <input ref={importInputRef} hidden type="file" accept="application/json,.json" onChange={importBackup} />
-              </>}
-              <button type="button" onClick={requestPersistentStorage}>Request persistent storage</button>
-            </div>
+            <section className="setting-card backup-settings" aria-labelledby="backup-title">
+              <div>
+                <h3 id="backup-title">Backup and storage</h3>
+                <p>{isQaPreview ? "Export synthetic test progress only. Do not use this temporary preview for personal reading." : "Save your progress to a JSON file or restore it from one."}</p>
+              </div>
+              <div className="backup-actions">
+                <button type="button" onClick={exportBackup}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 15V3m-5 5 5-5 5 5M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1" />
+                  </svg>
+                  Export JSON backup
+                </button>
+                {!isQaPreview && <>
+                  <button type="button" onClick={() => importInputRef.current?.click()} disabled={reconciling}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" />
+                    </svg>
+                    Import JSON backup
+                  </button>
+                  <input ref={importInputRef} hidden type="file" accept="application/json,.json" onChange={importBackup} />
+                </>}
+                <button type="button" onClick={requestPersistentStorage}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM8.5 12l2.5 2.5 5-5" />
+                  </svg>
+                  Request persistent storage
+                </button>
+              </div>
+            </section>
             <button className="danger-button" type="button" onClick={reset} disabled={reconciling}>Reset to Day 1</button>
           </section>
         )}

@@ -109,6 +109,8 @@ label:focus-within {
 
 .app-shell {
   --page-width: 720px;
+  --check-column: 52px;
+  --action-column: 64px;
   min-height: 100dvh;
   padding-bottom: calc(94px + env(safe-area-inset-bottom));
 }
@@ -142,14 +144,6 @@ label:focus-within {
   font-size: 20px;
   font-weight: 630;
   letter-spacing: -.045em;
-}
-
-.eyebrow {
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: .16em;
-  text-transform: uppercase;
 }
 
 main {
@@ -337,7 +331,7 @@ main {
 .chapter-row {
   position: relative;
   display: grid;
-  grid-template-columns: 54px minmax(0, 1fr) 46px;
+  grid-template-columns: var(--check-column) minmax(0, 1fr) var(--action-column);
   align-items: center;
   min-height: 68px;
   padding-block: 10px;
@@ -379,34 +373,30 @@ main {
   width: 84%;
 }
 
+/* The label stays compact inside a full-height touch target. */
 .continue-button {
-  position: relative;
-  z-index: 3;
-  display: grid;
-  min-height: 46px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  color: var(--ink);
+  min-height: 44px;
+  padding: 0;
+  border: none;
   background: transparent;
-  line-height: 1;
-}
-
-.continue-button[aria-expanded="true"] {
-  background: var(--selected);
-  color: var(--ink);
-}
-
-.continue-button strong {
-  font-size: 16px;
 }
 
 .continue-button span {
-  font-size: 11px;
-  font-weight: 650;
+  display: block;
+  padding: 8px 0;
+  border-radius: 100px;
+  background: var(--line);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
 }
 
-.chapter-copy {
+.continue-button[aria-expanded="true"] span,
+.continue-button:active span {
+  background: var(--selected);
+}
+
+.chapter-copy, .additional-copy {
   min-width: 0;
 }
 
@@ -419,7 +409,7 @@ main {
   letter-spacing: -.01em;
 }
 
-.chapter-copy a {
+.chapter-copy a, .additional-copy a {
   color: var(--ink);
   font-size: 18px;
   font-weight: 550;
@@ -432,17 +422,13 @@ main {
 .chapter-copy a::after, .additional-copy a::after {
   position: absolute;
   z-index: 1;
-  inset: 0 0 0 50px;
+  inset: 0 0 0 44px;
   border-radius: 14px;
   content: "";
 }
 
 .has-continuation .chapter-copy a::after {
-  right: 48px;
-}
-
-.additional-copy a::after {
-  left: 51px;
+  right: var(--action-column);
 }
 
 .chapter-copy a:focus-visible::after,
@@ -456,90 +442,52 @@ main {
 }
 
 .open-arrow {
-  justify-self: center;
+  justify-self: end;
+  margin-right: 13px;
   color: var(--subtle);
   pointer-events: none;
 }
 
-.continuation-panel {
-  margin: 0 0 16px 8px;
-  padding: 16px;
-  border-radius: 21px;
+.continuation-panel, .history-additional {
+  margin: 2px 0 14px;
+  padding-bottom: 3px;
+  border-radius: 20px;
   background: var(--surface);
 }
 
-.continuation-heading {
-  position: relative;
+.continuation-heading, .history-additional-heading {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  padding: 15px 16px;
 }
 
-.continuation-heading p,
-.continuation-heading h3 {
+.continuation-heading h3, .history-additional-heading strong {
   margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
-.continuation-heading h3 {
-  margin-top: 4px;
-  font-size: 17px;
-  line-height: 1.1;
-}
-
-.continuation-heading > span {
-  flex: 0 0 auto;
-  color: var(--ink);
-  font-size: 14px;
+.continuation-heading > span, .history-additional-heading > span {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .additional-row {
   position: relative;
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 20px;
+  grid-template-columns: var(--check-column) minmax(0, 1fr) 44px;
   min-height: 62px;
   align-items: center;
-  padding: 7px 10px 7px 7px;
+  padding-block: 7px;
   border-top: 1px solid var(--line);
 }
 
 .additional-row:not(.is-actionable) .additional-check {
   opacity: .46;
-}
-
-.additional-check span {
-  width: 23px;
-  height: 23px;
-}
-
-.additional-copy {
-  min-width: 0;
-}
-
-.additional-copy > span {
-  display: block;
-  margin-bottom: 2px;
-  overflow: hidden;
-  color: var(--subtle);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: .075em;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.additional-copy a {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  overflow-wrap: anywhere;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 680;
-  line-height: 1.08;
-  text-decoration: none;
 }
 
 .additional-row.is-complete .additional-copy a {
@@ -572,20 +520,21 @@ main {
   width: 100%;
   min-height: 44px;
   border-radius: 14px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 
+.continuation-panel :is(.earlier-chapters-button, .show-next-button) {
+  width: calc(100% - 24px);
+  margin-inline: 12px;
+}
+
 .earlier-chapters-button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   margin-bottom: 8px;
   padding: 8px 11px;
   border: 1px solid var(--line);
   color: var(--muted);
   background: color-mix(in srgb, var(--surface) 64%, transparent);
-  text-align: left;
 }
 
 .show-next-button {
@@ -596,11 +545,14 @@ main {
 }
 
 .collapse-continuation {
-  margin-top: 5px;
   border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
   color: var(--muted);
   background: transparent;
 }
+
+.show-next-button + .collapse-continuation { border-top: none; }
 
 .continuation-limit {
   margin: 11px 4px 2px;
@@ -611,12 +563,12 @@ main {
 }
 
 .secondary-view > h2 {
-  margin: 6px 0 24px;
+  margin: 0 0 18px;
 }
 
 .empty-state {
-  padding: 42px 25px;
-  border-block: 1px solid var(--line-strong);
+  padding: 28px 22px;
+  border-radius: 18px;
   font: italic 20px var(--serif);
   color: var(--muted);
   background: color-mix(in srgb, var(--surface) 46%, transparent);
@@ -625,34 +577,69 @@ main {
 }
 
 .history-card {
-  border-bottom: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
 }
 
 .history-card summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 19px;
+  gap: 12px;
+  padding: 16px 0;
   cursor: pointer;
   list-style: none;
 }
 
-.history-card[open] > summary > [aria-hidden],
-.history-additional-group[open] > summary [aria-hidden] {
-  transform: rotate(180deg);
+.history-card summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.history-toggle {
+  flex: none;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--line);
+  color: var(--ink);
+}
+
+.history-toggle::before,
+.history-toggle::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.history-toggle::after {
+  transform: rotate(90deg);
+  transition: transform 160ms ease;
+}
+
+details[open] > summary .history-toggle::after {
+  transform: rotate(0);
 }
 
 .history-card summary::-webkit-details-marker {
   display: none;
 }
 
-.history-card summary span:first-child {
+.history-card > summary > span:first-child {
   display: grid;
   gap: 4px;
 }
 
 .history-card summary strong {
   font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
 }
 
 .history-card summary small {
@@ -660,78 +647,36 @@ main {
 }
 
 .history-card .chapter-list {
-  margin: 0 7px 7px;
+  margin-bottom: 7px;
 }
 
 .history-card .chapter-row {
   min-height: 62px;
 }
 
-.history-card .chapter-copy a {
-  font-size: 18px;
-}
-
 .history-card .quiet-note {
-  margin: 12px 15px 17px;
-}
-
-.history-additional {
-  margin: 4px 10px 10px;
-  padding: 13px;
-  border: 1px solid color-mix(in srgb, var(--ink) 24%, var(--line));
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--selected) 46%, transparent);
-}
-
-.history-additional-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.history-additional-heading strong {
-  font-size: 17px;
-}
-
-.history-additional-heading > span {
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 800;
+  margin: 12px auto 17px;
 }
 
 .history-additional-group {
-  border-top: 1px solid color-mix(in srgb, var(--ink) 18%, var(--line));
+  border-top: 1px solid var(--line);
 }
 
 .history-additional-group > summary {
-  display: flex;
-  min-height: 46px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px 2px;
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
+  min-height: 50px;
+  padding: 9px 12px 9px 16px;
+  font-size: 14px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
 }
 
 .history-additional-group > summary small {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 7px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.history-additional-group .additional-list {
-  margin: 0 0 9px;
-}
-
-.history-additional-group .additional-row {
-  box-shadow: none;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .setting-card {
@@ -741,8 +686,8 @@ main {
   border-bottom: 1px solid var(--line-strong);
 }
 
-.setting-card label:first-child,
-.setting-card strong {
+.setting-card strong, .backup-settings h3 {
+  margin: 0;
   font-size: 17px;
   font-weight: 600;
 }
@@ -768,26 +713,72 @@ main {
 }
 
 .cloud-card {
-  padding: 20px;
+  padding: 16px;
+  margin-bottom: 8px;
   border: none;
-  border-radius: 22px;
+  border-radius: 18px;
   background: var(--surface);
 }
 
-.setting-card.stack button {
-  border-radius: 0;
-  border: none;
-  border-top: 1px solid var(--line);
-  color: var(--ink);
-  font-weight: 500;
-  text-align: left;
-  padding-inline: 0;
+.backup-settings {
+  border: 0;
 }
 
-.setting-card.stack button::after {
-  content: "→" / "";
-  float: right;
-  color: var(--ink);
+.preference {
+  grid-template-columns: 1fr 8em;
+  align-items: center;
+  padding-block: 10px;
+  border-bottom-color: var(--line);
+  font-weight: 500;
+}
+
+.preference select {
+  min-height: 44px;
+  padding: 8px 10px;
+  font-weight: 500;
+  font-size: 16px;
+  border-radius: 12px;
+}
+
+@media (max-width: 359px) {
+  .preference { grid-template-columns: 1fr; gap: 8px; padding-block: 14px; }
+}
+
+.backup-actions {
+  background: var(--surface);
+  border-radius: 18px;
+  padding-inline: 16px;
+}
+
+.backup-actions button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 52px;
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.backup-actions button:active { opacity: .65; }
+
+.backup-actions button ~ button {
+  border-top: 1px solid var(--line);
+}
+
+.backup-actions svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .setting-card .primary-button {
@@ -800,7 +791,7 @@ main {
 .danger-button {
   width: 100%;
   min-height: 50px;
-  margin-top: 12px;
+  margin-top: 0;
   border: 1px solid var(--danger-line);
   border-radius: 14px;
   color: var(--danger);
@@ -963,7 +954,7 @@ main {
 
 .bottom-nav button:focus-visible { outline-offset: -2px; }
 
-.books-link:active, .bottom-nav button:active, .continue-button:active {
+.books-link:active, .bottom-nav button:active, .history-card summary:active .history-toggle {
   background: var(--line-strong);
 }
 
@@ -984,10 +975,8 @@ main {
 }
 
 @media (max-width: 374px) {
-  .chapter-row { grid-template-columns: 46px minmax(0, 1fr) 44px; }
-  .chapter-copy a::after { left: 45px; }
+  .app-shell { --check-column: 46px; --action-column: 58px; }
   .list-name { font-size: 12px; }
-  .continuation-panel { padding: 10px; }
   .bottom-nav button { flex-direction: column; gap: 2px; font-size: 11px; }
 }
 
@@ -1021,7 +1010,7 @@ main {
   .books-link { margin-top: 22px; }
   .reading-progress { max-width: 310px; margin: 28px auto 10px; }
   .chapter-row { min-height: clamp(62px, 8.1vh, 78px); padding-block: 6px; }
-  .chapter-copy a { font-size: 19px; }
+  .today-view :is(.chapter-copy, .additional-copy) a { font-size: 19px; }
   .secondary-view { max-width: 620px; margin: auto; }
 }
 
@@ -1040,8 +1029,7 @@ main {
   .today-view { grid-template-columns: minmax(0, 38fr) minmax(0, 56fr); gap: 6%; }
   .session-heading p { font-size: 14px; }
   .reading-progress { gap: 10px; }
-  .chapter-row { grid-template-columns: 50px minmax(0, 1fr) 46px; }
-  .chapter-copy a { font-size: 18px; }
+  .today-view :is(.chapter-copy, .additional-copy) a { font-size: 18px; }
 }
 
 @media (min-width: 980px) and (max-height: 900px) {

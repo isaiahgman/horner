@@ -52,10 +52,11 @@ test("history loads recent summaries first and mounts chapters only on demand", 
   await page.getByRole("button", { name: "Show older days" }).click();
   await expect(days).toHaveCount(31);
   await expect(days.last()).toContainText("2026");
-  await days.last().locator("summary").click();
+  const lastSummary = days.last().locator(":scope > summary");
+  await lastSummary.locator(".history-toggle").click();
   await expect(days.locator(".chapter-row")).toHaveCount(10);
   await expect(days.last().getByRole("checkbox").first()).toBeDisabled();
-  await days.last().locator("summary").click();
+  await lastSummary.press("Enter");
   await expect(days.locator(".chapter-row")).toHaveCount(0);
 });
 
