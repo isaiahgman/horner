@@ -249,8 +249,10 @@ export function normalizeReadingState(value: unknown): ReadingState {
 
 export function parseBackupJson(json: string, now: Date = new Date()): ReadingState {
   const state = normalizeReadingState(JSON.parse(json) as unknown);
-  const currentReadingDate = readingDateFor(now, state.settings.rolloverHour);
-  if (state.activeSession.readingDate > currentReadingDate) {
+  // Moving the boundary later can leave a valid session on today's civil
+  // date before the new hour. Like rollover, never wind that session back.
+  const localToday = readingDateFor(now, 0);
+  if (state.activeSession.readingDate > localToday) {
     throw new Error("The backup's active reading date is in the future");
   }
   return state;

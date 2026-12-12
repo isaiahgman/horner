@@ -22,7 +22,10 @@ or create catch-up work because time passed.
 - Opening the app after several days creates one new session, not empty sessions
   for the skipped dates.
 - The reading day changes at 4:00 a.m. local time by default. The hour is
-  configurable from 0 through 23.
+  configurable from 0 through 23. Moving the boundary later never rewinds
+  a session already started today. A backup of that session can be restored
+  immediately, even before the new hour. Dates after the local civil date
+  are rejected.
 - A new guest profile, and a new Google-account profile with no guest progress
   to adopt, starts at Day 1: Matthew 1, Genesis 1, Romans 1, 1 Thessalonians 1,
   Job 1, Psalm 1, Proverbs 1, Joshua 1, Isaiah 1, and Acts 1.
@@ -33,13 +36,15 @@ or create catch-up work because time passed.
 ## Primary experience
 
 The default screen shows "Today," a completed count, and ten large core rows in
-list order. Each row has a checkbox and linked chapter reference. On a phone or
-tablet, the link uses YouVersion's ESV HTTPS passage URL so the operating system
-can open the installed Bible app, with Bible.com as the automatic fallback. On
-a desktop or laptop, it opens the chapter on ESV.org in a new tab. Checking a
+list order. Each row has a checkbox and linked chapter reference. Every
+chapter link opens the matching passage on ESV.org in a new tab. A separate
+Apple Books shortcut on Today opens the ESV Reader’s Bible edition. Checking a
 core row leaves all ten references in place for the entire session. The count
 and progress bar remain out of ten; any additional chapters are reported in a
-separate, quieter total.
+separate, quieter total. The progress bar has ten segments. Both the chapter
+reference and its arrow open the passage. The checkbox and continuation
+control have separate touch targets. Tapping the device or cloud status opens
+Settings. Each navigation destination opens at the top.
 
 A completed core row offers a per-list continuation control. Opening it reveals
 the next three consecutive references without changing progress. Additional
@@ -52,7 +57,9 @@ time; adding such a mode must keep continuation separate from the core flow.
 
 History is secondary. It lists only sessions the reader actually had, shows the
 core completed count plus a separate additional count, and can reveal the ten
-core results and exact additional references. The home screen must not show
+core results and exact additional references. The newest 30 dated summaries
+appear first. **Show older days** reveals the next 30, and chapter controls
+load when a day is expanded. The home screen must not show
 backlogs, streak pressure, missed-day warnings, charts, or productivity scores.
 
 Signed-out reading belongs to a guest profile. Each verified Google account has
@@ -132,10 +139,8 @@ durable offline store.
   4:00 a.m. belongs to the new civil date.
 - Repeated rollover checks within a reading day are idempotent.
 - The engine never advances a cursor solely because multiple dates elapsed.
-- Every phone and tablet chapter link uses the matching YouVersion ESV passage,
-  while desktop and laptop links use the matching ESV.org chapter.
-- The ten bundled sequences have the published lengths: 89, 187, 78, 65, 62,
-  150, 31, 249, 250, and 28 chapters.
+- Core, additional and historical chapter links use ESV.org across devices.
+  The Apple Books shortcut points to the edition, without a chapter position.
 - A first explicit Google sign-in adopts guest progress only when the account
   has no existing local or cloud state; signing in after local data is cleared
   restores that account's cloud state instead.

@@ -114,7 +114,7 @@ test("installed shell reloads from its service worker without origin access", as
     await expect(page.getByRole("heading", { level: 1, name: "Next Ten" })).toBeVisible();
     await expect(page.getByRole("checkbox")).toHaveCount(10);
     await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1", checked: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Open Matthew 1 in YouVersion" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open Matthew 1 on ESV.org in a new tab" })).toBeVisible();
   } finally {
     if (preview) await preview.stop();
     else await context.setOffline(false);

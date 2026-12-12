@@ -36,7 +36,7 @@ export default defineConfig({
         short_name: "Next Ten",
         description: "Your next chapter from each of the ten Horner reading lists.",
         theme_color: "#29594d",
-        background_color: "#f4f1ea",
+        background_color: "#f8f5ed",
         display: "standalone",
         start_url: "./",
         scope: "./",

@@ -59,11 +59,11 @@ BLOCKED = ("isaiahgathala@gmail.com", "horner-next-ten-isaiah", "isaiahgman.gith
            "firebase/firestore", "__FIREBASE_DEFAULTS__", "sourceMappingURL")
 # Inert React diagnostics/XML namespaces and deliberate Bible navigation constants.
 # These are not CSP subresource grants. No other external URL literals may ship.
-JS_URL_PREFIXES = ("https://react.dev/errors/", "https://www.bible.com/bible/59/",
-                   "https://www.esv.org/")
+JS_URL_PREFIXES = ("https://react.dev/errors/", "https://www.esv.org/")
 XML_URIS = ("http://www.w3.org/2000/svg", "http://www.w3.org/1998/Math/MathML",
             "http://www.w3.org/1999/xlink", "http://www.w3.org/XML/1998/namespace",
             "http://www.w3.org/1999/xhtml")
+BOOK_EDITION_URL = "https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322"
 JS_DIAGNOSTIC_URLS = ("https://bit.ly/wb-precache", "https://tinyurl.com/y2uuvskb", "http://bit.ly/2kdckMn")
 URL_LITERAL = re.compile(r"(?:https?:|wss?:)?//[A-Za-z0-9][^\s\"'`<>\\)]+", re.IGNORECASE)
 
@@ -199,7 +199,7 @@ def validate_file(name, data):
     require("\x00" not in text, "NUL in text asset")
     for match in URL_LITERAL.finditer(text):
         url = match.group()
-        allowed = url in XML_URIS or (name.endswith(".js") and (url.startswith(JS_URL_PREFIXES) or url in JS_DIAGNOSTIC_URLS))
+        allowed = url in XML_URIS or (name.endswith(".js") and (url.startswith(JS_URL_PREFIXES) or url in JS_DIAGNOSTIC_URLS or url == BOOK_EDITION_URL))
         require(allowed, f"External URL literal in {name}: {url[:80]}")
     if name == "index.html":
         parser = SafeHTML(convert_charrefs=True)
