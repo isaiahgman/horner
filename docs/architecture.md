@@ -20,7 +20,7 @@ The layers are deliberately narrow:
 | Local persistence | `src/data/database.ts` | Guest- and UID-scoped Dexie/IndexedDB state used immediately and offline |
 | Cloud codec | `src/data/cloud-codec.ts` | Validated compact encoding for the atomic Firestore backup and cloud-schema migration |
 | Cloud sync | `src/data/cloud.ts` | Google sign-in, server reconciliation, and a memory-only Firestore cache |
-| Reader links | `src/domain/bible-links.ts` | Validated YouVersion/ESV chapter URLs and phone/tablet detection |
+| Reader links | `src/domain/bible-links.ts` | Validated ESV.org chapter URLs |
 | UI | `src/App.tsx` | Phone-first list, focus mode, history, settings, and recovery actions |
 | Access control | `firestore.rules` | Verified-Google identity and matching-UID enforcement |
 | Deployment | `.github/workflows/deploy-pages.yml` | Verification, Firestore rules deployment, and GitHub Pages publication |
@@ -223,13 +223,12 @@ remain on that browser for offline return. Use separate browser or OS profiles
 on a shared or untrusted machine. This local limitation does not bypass the
 server's UID isolation.
 
-Chapter links use ordinary HTTPS URLs rather than custom app schemes. On phones
-and tablets, Bible.com passage URLs participate in YouVersion's iOS Universal
-Links and Android App Links, which lets the operating system open the installed
-Bible app and leaves the same URL as a browser fallback. Desktop and laptop
-links use ESV.org in a new tab. Native handoff remains an operating-system and
-user preference; the PWA must not try to detect whether another app is
-installed.
+Chapter links use ESV.org HTTPS URLs with a new tab and no referrer on every
+device. The separate Apple Books shortcut uses the public HTTPS URL for
+Crossway’s October 2014 ESV Reader’s Bible (Apple ID 943512322). It identifies
+the edition only. No reading progress or chapter is sent to Apple. The browser
+and operating system handle the handoff. The QA validator allows this exact
+book URL as a navigation constant. The CSP still blocks external resources.
 
 Remain on the Spark plan. Features that can introduce billing or complicate the
 otherwise static architecture require explicit approval. In particular, do not

@@ -161,6 +161,17 @@ describe("backup validation", () => {
       .toBe("2028-02-29");
   });
 
+  it("can restore today's progress immediately after moving the boundary later", () => {
+    const morning = new Date("2026-08-03T06:30:00");
+    const read = setCompletion(createInitialState(morning), "gospels", true);
+    const changed = setReadingSettings(read, { rolloverHour: 9 });
+    const restored = parseBackupJson(serializeBackup(changed), morning);
+    expect(restored).toEqual(changed);
+    expect(rolloverIfNeeded(restored, new Date("2026-08-03T09:00:00"))).toBe(restored);
+    expect(rolloverIfNeeded(restored, new Date("2026-08-04T09:00:00"))
+      .activeSession.chapters.gospels).toBe("matthew:2");
+  });
+
   it("rejects an active reading date in the future", () => {
     const future = createInitialState(AUGUST_4);
     expect(() => parseBackupJson(serializeBackup(future), AUGUST_3)).toThrow(
