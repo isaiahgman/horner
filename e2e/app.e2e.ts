@@ -461,6 +461,9 @@ for (const colorScheme of ["light", "dark"] as const) {
   test(`${colorScheme} mode has no automated WCAG A/AA violations`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await openToday(page);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Appearance").selectOption(colorScheme);
+    await page.getByRole("button", { name: "Today", exact: true }).click();
     await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
     await page.getByRole("button", { name: "Read more from Gospels" }).click();
     await page.getByRole("checkbox", {

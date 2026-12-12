@@ -60,6 +60,7 @@ import {
 } from "./domain/state.js";
 
 import { isQaPreview, qaCommitSha, qaPrNumber } from "./qa-preview.js";
+import { saveAppearance } from "./appearance.js";
 
 type View = "today" | "history" | "settings";
 type SyncStatus = "local" | "syncing" | "saved" | "offline" | "denied" | "error";
@@ -181,37 +182,13 @@ function initialAdditionalRevealCount(completedAdditional: number): number {
   );
 }
 
-function Fleuron() {
+function ReadingProgress({ completed }: { readonly completed: number }) {
   return (
-    <svg className="fleuron" viewBox="0 0 110 26" aria-hidden="true" fill="currentColor">
-      <path d="M54 2h2l-.3 6L61 7v3l-5.3-.7L56 20h-2l.3-10.7L49 10V7l5.3 1Z" />
-      {[false, true].map((mirror) => (
-        <g key={String(mirror)} transform={mirror ? "translate(110) scale(-1 1)" : undefined}>
-          <path fill="var(--gold)" d="M4 12q23-3 42 1l9 9Q36 9 4 13Z" />
-          <path d="M45 14Q36 11 34 3q8 2 11 11Zm-4 0q-8-2-15 6 8 1 15-6ZM29 11q-8 0-13-6 9-1 13 6Z" />
-        </g>
-      ))}
-    </svg>
-  );
-}
-
-function ReadingBranch({ completed }: { readonly completed: number }) {
-  // Each olive leaf starts on the stem, alternating sides from left to right.
-  const heights = [18, 17, 16, 16, 17, 18, 19, 19, 18, 17];
-  return (
-    <svg className="progress-track" aria-hidden="true" viewBox="0 0 280 35">
-      <path d="M1 19Q52 13 134 18T279 15" />
+    <span className="progress-track" aria-hidden="true">
       {LIST_IDS.map((id, index) => (
-        <g
-          key={id}
-          className={index < completed ? "filled" : ""}
-          transform={`translate(${index * 26 + 7} ${heights[index]}) scale(1 ${index % 2 ? -1 : 1})`}
-        >
-          <path d="M0 0C7-1 13-2 22-13 10-13 4-8 0 0Z" />
-          <path className="vein" d="M0 0Q5-5 14-9" />
-        </g>
+        <span key={id} className={index < completed ? "filled" : ""} />
       ))}
-    </svg>
+    </span>
   );
 }
 
@@ -219,8 +196,8 @@ function CheckMark({ checked }: { readonly checked: boolean }) {
   return (
     <span aria-hidden="true">
       {checked && (
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <path d="M3 12q.5-3 3-1l4 4Q16 6 23 3q-7 6-12 16-1 2-3 0Z" />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m5 12 5 5 9-10" />
         </svg>
       )}
     </span>
@@ -275,7 +252,6 @@ function SessionRows({
                 <CheckMark checked={checked} />
               </button>
               <div className="chapter-copy">
-                <span className="list-name"><b>{String(index + 1).padStart(2, "0")}</b> {READING_LIST_BY_ID[listId].name}</span>
                 <a
                   href={link.href}
                   target={link.target}
@@ -285,6 +261,7 @@ function SessionRows({
                 >
                   {label}
                 </a>
+                <span className="list-name">{index + 1} · {READING_LIST_BY_ID[listId].name}</span>
               </div>
               {canContinue ? (
                 <button
@@ -1644,17 +1621,11 @@ export function App() {
         </aside>
       )}
       <header className="topbar">
-        <svg className="brand-mark" aria-hidden="true" viewBox="0 0 56 48" fill="currentColor">
-          <path d="M27 42C21 37 12 36 5 37V16q14-1 22 6Zm2 0q8-6 22-5V16q-14-1-22 6Z" />
-          <path fill="none" stroke="currentColor" strokeWidth="1.7" d="M2 20v20q15-1 26 5 11-6 26-5V20M9 13q9 0 15 4m23-4q-9 0-15 4" />
-          <path fill="var(--warm)" d="M26.5 1h3l-.4 5.5L34 6v3l-4.9-.5.4 9h-3l.4-9L22 9V6l4.9.5Z" />
-          <path stroke="var(--warm)" strokeWidth="1.25" d="m16 2 5 10M10 7l7 5M40 2l-5 10m11-5-7 5" />
+        <svg className="brand-mark" aria-hidden="true" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 11Q9 8 2 9v14q6-1 12 2 6-3 12-2V9q-7-1-12 2v14M14 2v6m-3-3h6" />
         </svg>
-        <div className="wordmark">
-          <h1>Next <em>Ten</em></h1>
-          <p className="eyebrow">Horner reading</p>
-        </div>
-        <nav className="bottom-nav" aria-label="Main navigation">
+        <h1>Next Ten</h1>
+        <nav className="bottom-nav" data-view={view} aria-label="Main navigation">
           <button aria-current={view === "today" ? "page" : undefined} className={view === "today" ? "active" : ""} onClick={() => navigate("today")} type="button"><NavIcon view="today" />Today</button>
           <button aria-current={view === "history" ? "page" : undefined} className={view === "history" ? "active" : ""} onClick={() => navigate("history")} type="button"><NavIcon view="history" />History</button>
           <button aria-current={view === "settings" ? "page" : undefined} className={view === "settings" ? "active" : ""} onClick={() => navigate("settings")} type="button"><NavIcon view="settings" />Settings</button>
@@ -1707,8 +1678,8 @@ export function App() {
                 aria-valuenow={todayCompleted}
                 aria-valuetext={`${todayCompleted} of 10 chapters read`}
               >
-                <ReadingBranch completed={todayCompleted} />
-                <span><strong>{todayCompleted}</strong> <em>of</em> 10</span>
+                <ReadingProgress completed={todayCompleted} />
+                <span><strong>{todayCompleted}</strong> of 10</span>
               </div>
             </div>
             <div className="readings">
@@ -1763,7 +1734,6 @@ export function App() {
                   )}
                 </div>
               )}
-              <Fleuron />
               <p className="quiet-note">Your next reading day starts at {formatHour(state.settings.rolloverHour)} Unread chapters stay in place.</p>
             </div>
           </section>
@@ -1771,7 +1741,6 @@ export function App() {
 
         {view === "history" && (
           <section className="secondary-view">
-            <Fleuron />
             <h2>History</h2>
             {history.length === 0 ? (
               <div className="empty-state">Your completed reading days will appear here after the first rollover.</div>
@@ -1842,7 +1811,6 @@ export function App() {
 
         {view === "settings" && (
           <section className="secondary-view settings-view">
-            <Fleuron />
             <h2>Settings</h2>
             {isQaPreview ? (
             <div className="setting-card"><strong>Synthetic QA preview.</strong><p>Reading stays in this preview’s local guest profile. Cloud accounts and personal backup imports are disabled.</p></div>
@@ -1860,6 +1828,22 @@ export function App() {
                 </>
               )}
             </div>}
+            <div className="setting-card">
+              <label htmlFor="appearance">Appearance</label>
+              <select
+                id="appearance"
+                defaultValue={document.documentElement.dataset.theme}
+                onChange={(event) => {
+                  if (!saveAppearance(event.currentTarget.value)) {
+                    setMessage("Appearance changed for this session only. Your browser couldn’t save it.");
+                  }
+                }}
+              >
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+                <option value="system">System</option>
+              </select>
+            </div>
             <div className="setting-card">
               <label htmlFor="rollover">Reading day begins</label>
               <select

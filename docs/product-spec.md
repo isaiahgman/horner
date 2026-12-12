@@ -40,9 +40,8 @@ list order. Each row has a checkbox and linked chapter reference. Every
 chapter link opens the matching passage on ESV.org in a new tab. A separate
 Apple Books shortcut on Today opens the ESV Reader’s Bible edition. Checking a
 core row leaves all ten references in place for the entire session. The count
-and progress bar remain out of ten; any additional chapters are reported in a
-separate, quieter total. The branch fills one leaf for each of the ten core
-chapters. Completion summaries appear below the list so a checkmark never
+and progress bar reflect the ten core chapters. Each check fills one segment.
+Additional chapters have a separate total. Completion summaries appear below the list so a checkmark never
 moves the next tap target or obscures it with a notification. Both the chapter
 reference and its arrow open the passage. The checkbox and continuation
 control have separate touch targets. Tapping the device or cloud status opens
@@ -55,6 +54,13 @@ date, Apple Books shortcut and progress alongside the list, with navigation
 in the masthead. Short landscape windows use a smaller heading and illustration.
 Changing the window size preserves checked chapters and expanded lists.
 The illustration and both styles of EB Garamond are bundled for offline use.
+
+Dark is the default appearance. Settings also offers Light and System, which
+follows the device. The preference is local to this browser and independent of
+reading backups and cloud profiles. Only navigation and the Apple Books
+shortcut use translucent glass. They fall back to solid surfaces when the browser
+reports reduced transparency, increased contrast or lacks backdrop filters.
+The tab highlight moves only when the reader allows motion.
 
 A completed core row offers a per-list continuation control. Opening it reveals
 the next three consecutive references without changing progress. Opening

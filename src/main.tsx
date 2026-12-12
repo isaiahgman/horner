@@ -3,9 +3,11 @@ import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
 
 import { App } from "./App.js";
+import { initializeAppearance } from "./appearance.js";
 import { watchForPwaUpdates } from "./pwa-updates.js";
 import "./styles.css";
 
+const stopAppearanceUpdates = initializeAppearance();
 let stopUpdateChecks: () => void = () => undefined;
 
 registerSW({
@@ -17,7 +19,10 @@ registerSW({
 });
 
 if (import.meta.hot) {
-  import.meta.hot.dispose(() => stopUpdateChecks());
+  import.meta.hot.dispose(() => {
+    stopAppearanceUpdates();
+    stopUpdateChecks();
+  });
 }
 
 createRoot(document.getElementById("root")!).render(
