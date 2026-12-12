@@ -1,4 +1,7 @@
+import { cursorForChapter, LIST_IDS } from "../domain/lists.js";
 import {
+  DAY_ONE_STARTING_CHAPTERS,
+  DEFAULT_ROLLOVER_HOUR,
   rebaseReadingState,
   rolloverIfNeeded,
   type ReadingState,
@@ -23,10 +26,17 @@ function equivalentState(left: ReadingState, right: ReadingState): boolean {
 }
 
 function isFreshLocalState(state: ReadingState): boolean {
+  // Legacy profiles can have revision zero and no checkmarks while still
+  // carrying a reader's starting positions or settings.
   return (
     state.revision === 0 &&
     state.history.length === 0 &&
-    Object.values(state.activeSession.completedCounts).every((count) => count === 0)
+    state.settings.rolloverHour === DEFAULT_ROLLOVER_HOUR &&
+    state.settings.preferredBibleUrl === undefined &&
+    LIST_IDS.every((listId) =>
+      state.activeSession.completedCounts[listId] === 0 &&
+      state.cursors[listId] === cursorForChapter(listId, DAY_ONE_STARTING_CHAPTERS[listId])
+    )
   );
 }
 

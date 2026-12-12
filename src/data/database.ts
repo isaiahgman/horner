@@ -552,6 +552,20 @@ export async function replaceReadingState(
   clearSupersededPendingStates(earlierPending, state.revision);
 }
 
+/** Import and reset take effect only after IndexedDB commits the replacement. */
+export async function commitReadingReplacement(
+  scope: ReadingStateScope,
+  state: ReadingState,
+): Promise<void> {
+  assertReadingStateScope(scope);
+  // Keep the previous journal intact until commit. Staging a reset or import
+  // would replay a rejected change on the next launch. A timeout cannot cancel
+  // a pending put, so wait for IndexedDB's actual outcome before reporting it.
+  const earlierPending = readPendingStateSnapshots(scope);
+  await database.appState.put({ id: scope, state });
+  clearSupersededPendingStates(earlierPending, state.revision);
+}
+
 /**
  * Durably records guest progress that an explicitly signed-in account may
  * adopt after cloud reconciliation confirms the account has no prior state.

@@ -18,6 +18,13 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import {
+  decodeCloudState,
+  encodeCloudCurrent,
+  MAX_CLOUD_HISTORY_SESSIONS,
+} from "../src/data/cloud-codec.js";
+import { LIST_IDS, READING_LIST_BY_ID } from "../src/domain/lists.js";
+
 const PROJECT_ID = "demo-horner";
 const emulatorAddress = process.env.FIRESTORE_EMULATOR_HOST;
 
@@ -111,7 +118,7 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     await assertFails(getDoc(doc(otherDatabase, "users", "reader-a")));
     await assertFails(getDocs(collection(otherDatabase, "users")));
     await assertFails(
-      setDoc(doc(otherDatabase, "users", "reader-a"), validDocument()),
+      setDoc(doc(otherDatabase, "users", "reader-c"), validDocument()),
     );
     await assertSucceeds(
       setDoc(doc(otherDatabase, "users", "reader-b"), validDocument()),
@@ -174,7 +181,12 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
       ? testEnvironment.unauthenticatedContext().firestore()
       : databaseFor(userId, claims);
 
-    await assertFails(getDoc(doc(database, "users", "reader-a")));
+    const profile = doc(database, "users", "reader-a");
+    await assertFails(getDoc(profile));
+    // Use a valid newer revision so the ownership check is the only reason
+    // for rejection. Repeating revision 1 would fail even for the owner.
+    await assertFails(setDoc(profile, validDocument(2)));
+    await assertFails(deleteDoc(profile));
     await assertFails(
       getDoc(doc(database, "users", "reader-a", "sessions", "2026-08-05")),
     );
@@ -201,11 +213,54 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
 
     await assertSucceeds(setDoc(ownerDocument, validVersion2Document(4)));
     await assertFails(setDoc(ownerDocument, validVersion2Document(4)));
-    await assertSucceeds(setDoc(ownerDocument, validVersion2Document(5)));
-    await assertSucceeds(setDoc(ownerDocument, validDocument(5)));
+    const previous = { ...validVersion2Document(5), activeCompletedMask: 513 };
+    await assertSucceeds(setDoc(ownerDocument, previous));
+    const migrated = encodeCloudCurrent(decodeCloudState(previous));
+    await assertSucceeds(setDoc(ownerDocument, {
+      ...migrated,
+      updatedAt: serverTimestamp(),
+    }));
+    const restored = await assertSucceeds(getDoc(ownerDocument));
+    expect(restored.data()?.activeCompletedCounts).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
     await assertFails(setDoc(ownerDocument, validDocument(5)));
     await assertFails(setDoc(ownerDocument, validVersion2Document(6)));
     await assertSucceeds(setDoc(ownerDocument, validDocument(6)));
+  });
+
+  it("round-trips a full history at the last valid cursor of every list", async () => {
+    const ownerDocument = doc(databaseFor("reader-a"), "users", "reader-a");
+    const cursorIndexes = LIST_IDS.map((id) => READING_LIST_BY_ID[id].chapters.length - 1);
+    // Empty sessions keep each cursor at its widest valid value.
+    const history = Array.from({ length: MAX_CLOUD_HISTORY_SESSIONS }, (_, day) => {
+      const date = new Date(Date.UTC(1990, 0, 1 + day)).toISOString().slice(0, 10);
+      return `${date}|${cursorIndexes.join(",")}|${"00".repeat(LIST_IDS.length)}`;
+    });
+    const state = decodeCloudState({
+      ...validDocument(),
+      cursorIndexes,
+      history,
+      rolloverHour: 23,
+    });
+    await assertSucceeds(setDoc(ownerDocument, {
+      ...encodeCloudCurrent(state),
+      updatedAt: serverTimestamp(),
+    }));
+    const restored = decodeCloudState((await assertSucceeds(getDoc(ownerDocument))).data());
+    expect(restored.history).toHaveLength(MAX_CLOUD_HISTORY_SESSIONS);
+    expect(restored.cursors).toEqual(state.cursors);
+    expect(restored.history.at(-1)).toEqual(state.history.at(-1));
+  });
+
+  it("rejects the first invalid cursor of each list and stale timestamps", async () => {
+    const ownerDocument = doc(databaseFor("reader-a"), "users", "reader-a");
+    await assertSucceeds(setDoc(ownerDocument, validDocument()));
+    for (const [index, id] of LIST_IDS.entries()) {
+      const document = validDocument(2);
+      document.cursorIndexes[index] = READING_LIST_BY_ID[id].chapters.length;
+      await assertFails(setDoc(ownerDocument, document));
+    }
+    await assertFails(updateDoc(ownerDocument, { revision: 2 }));
+    await assertSucceeds(updateDoc(ownerDocument, { revision: 2, updatedAt: serverTimestamp() }));
   });
 
   it("allows only ten bounded integer completed counts in version 3", async () => {
@@ -295,7 +350,12 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
       getDocs(collection(ownerDatabase, "users", "reader-a", "sessions")),
     );
     expect(history.docs.map((session) => session.id)).toEqual(["2026-08-05"]);
+    await assertFails(setDoc(
+      doc(ownerDatabase, "users", "reader-a", "sessions", "2026-08-06"),
+      { schemaVersion: 1 },
+    ));
     await assertFails(updateDoc(sessionDocument, { schemaVersion: 2 }));
+    await assertFails(deleteDoc(sessionDocument));
     await assertFails(
       getDoc(
         doc(

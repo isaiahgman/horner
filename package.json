@@ -36,5 +36,13 @@
     "vite": "^8.3.2",
     "vite-plugin-pwa": "^1.0.3",
     "vitest": "^4.1.8"
+  },
+  "overrides": {
+    "@firebase/firestore@4.17.2": {
+      "@grpc/grpc-js": "1.13.7"
+    },
+    "workbox-build@7.4.1": {
+      "glob": "15.0.3"
+    }
   }
 }
