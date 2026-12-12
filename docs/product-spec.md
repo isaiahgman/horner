@@ -48,10 +48,13 @@ reference and its arrow open the passage. The checkbox and continuation
 control have separate touch targets. Tapping the device or cloud status opens
 Settings. Each navigation destination opens at the top.
 
-On phones, the date and olive grove sit above the readings and navigation stays
-at the bottom. On wide screens, the illustration, date, Apple Books shortcut
-and progress sit alongside the list, with navigation in the masthead. The
-illustration and both styles of EB Garamond are bundled for offline use.
+The layout follows the available window, including iPad Split View beside
+Apple Books. Below 660 CSS pixels, the date and olive grove sit above the
+readings and navigation stays at the bottom. Wider panes place the illustration,
+date, Apple Books shortcut and progress alongside the list, with navigation
+in the masthead. Short landscape windows use a smaller heading and illustration.
+Changing the window size preserves checked chapters and expanded lists.
+The illustration and both styles of EB Garamond are bundled for offline use.
 
 A completed core row offers a per-list continuation control. Opening it reveals
 the next three consecutive references without changing progress. Opening
