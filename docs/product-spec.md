@@ -36,10 +36,9 @@ or create catch-up work because time passed.
 ## Primary experience
 
 The default screen shows "Today," a completed count, and ten large core rows in
-list order. Each row has a checkbox and linked chapter reference. On a phone or
-tablet, the link uses YouVersion's ESV HTTPS passage URL so the operating system
-can open the installed Bible app, with Bible.com as the automatic fallback. On
-a desktop or laptop, it opens the chapter on ESV.org in a new tab. Checking a
+list order. Each row has a checkbox and linked chapter reference. Every
+chapter link opens the matching passage on ESV.org in a new tab. A separate
+Apple Books shortcut on Today opens the ESV Reader’s Bible edition. Checking a
 core row leaves all ten references in place for the entire session. The count
 and progress bar remain out of ten; any additional chapters are reported in a
 separate, quieter total. The progress bar has ten segments. Both the chapter
@@ -140,10 +139,8 @@ durable offline store.
   4:00 a.m. belongs to the new civil date.
 - Repeated rollover checks within a reading day are idempotent.
 - The engine never advances a cursor solely because multiple dates elapsed.
-- Every phone and tablet chapter link uses the matching YouVersion ESV passage,
-  while desktop and laptop links use the matching ESV.org chapter.
-- The ten bundled sequences have the published lengths: 89, 187, 78, 65, 62,
-  150, 31, 249, 250, and 28 chapters.
+- Core, additional and historical chapter links use ESV.org across devices.
+  The Apple Books shortcut points to the edition, without a chapter position.
 - A first explicit Google sign-in adopts guest progress only when the account
   has no existing local or cloud state; signing in after local data is cleared
   restores that account's cloud state instead.

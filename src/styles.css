@@ -241,6 +241,26 @@ main {
   line-height: 1.35;
 }
 
+.books-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--warm);
+  font-size: 13px;
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.books-link svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
 .landscape {
   width: 47%;
   max-width: 248px;
@@ -265,7 +285,7 @@ main {
   display: flex;
   align-items: center;
   gap: 16px;
-  margin: 15px 0 17px;
+  margin: 4px 0 17px;
   font: 17px var(--serif);
   font-variant-numeric: tabular-nums;
   color: var(--muted);

@@ -19,19 +19,6 @@ const STARTING_CHAPTERS = [
   "Acts 1",
 ] as const;
 
-const STARTING_USFM_CHAPTERS = [
-  "MAT.1",
-  "GEN.1",
-  "ROM.1",
-  "1TH.1",
-  "JOB.1",
-  "PSA.1",
-  "PRO.1",
-  "JOS.1",
-  "ISA.1",
-  "ACT.1",
-] as const;
-
 test("rapid checkbox taps persist in order across an immediate reload", async ({ page }) => {
   await openToday(page);
 
@@ -55,7 +42,7 @@ test("rapid checkbox taps persist in order across an immediate reload", async ({
 
   for (const chapter of STARTING_CHAPTERS.slice(0, 6)) {
     await expect(page.getByRole("checkbox", { name: `Mark unread: ${chapter}` })).toBeVisible();
-    await expect(page.getByRole("link", { name: `Open ${chapter} in YouVersion` })).toBeVisible();
+    await expect(page.getByRole("link", { name: `Open ${chapter} on ESV.org in a new tab` })).toBeVisible();
   }
   for (const chapter of STARTING_CHAPTERS.slice(6)) {
     await expect(page.getByRole("checkbox", { name: `Mark read: ${chapter}` })).toBeVisible();
@@ -133,13 +120,13 @@ test("additional chapters reveal stable batches and allow tail-only undo", async
   }
 
   await expect(page.getByRole("link", {
-    name: "Open additional Matthew 5 in YouVersion",
+    name: "Open additional Matthew 5 on ESV.org in a new tab",
   })).toHaveCount(0);
   const showNext = page.getByRole("button", { name: "Show next 3 chapters" });
   await expect(showNext).toBeVisible();
   await showNext.click();
   await expect(page.getByRole("link", {
-    name: "Open additional Matthew 5 in YouVersion",
+    name: "Open additional Matthew 5 on ESV.org in a new tab",
   })).toBeVisible();
   await expect(page.getByRole("checkbox", {
     name: "Mark additional chapter read: Matthew 5",
@@ -241,10 +228,10 @@ test("history keeps the original ten count separate from exact additional chapte
   await expect(historyCard.getByText("Beyond the ten")).toBeVisible();
   await historyCard.locator(".history-additional-group > summary").click();
   await expect(historyCard.getByRole("link", {
-    name: "Open additional Matthew 2 in YouVersion",
+    name: "Open additional Matthew 2 on ESV.org in a new tab",
   })).toBeVisible();
   await expect(historyCard.getByRole("link", {
-    name: "Open additional Matthew 3 in YouVersion",
+    name: "Open additional Matthew 3 on ESV.org in a new tab",
   })).toBeVisible();
   await expect(historyCard.getByRole("checkbox", {
     name: "Mark additional chapter unread: Matthew 2",
@@ -447,69 +434,27 @@ test("confirmed reset returns to Day 1 and downloads a safety backup", async ({ 
   await page.getByRole("button", { name: "Today" }).click();
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
   for (const chapter of STARTING_CHAPTERS) {
-    await expect(page.getByRole("link", { name: `Open ${chapter} in YouVersion` })).toBeVisible();
+    await expect(page.getByRole("link", { name: `Open ${chapter} on ESV.org in a new tab` })).toBeVisible();
   }
 });
 
-test("chapter links open YouVersion on mobile and ESV.org on desktop", async ({ browser, browserName, baseURL, ignoreHTTPSErrors, page }) => {
-  if (!baseURL) throw new Error("The browser suite requires a baseURL.");
+test("chapter links go to ESV.org and the Apple Books shortcut opens the Reader’s Bible edition", async ({ page }) => {
   await openToday(page);
-
-  for (const [index, chapter] of STARTING_CHAPTERS.entries()) {
-    const link = page.getByRole("link", { name: `Open ${chapter} in YouVersion` });
-    await expect(link).toHaveAttribute(
-      "href",
-      `https://www.bible.com/bible/59/${STARTING_USFM_CHAPTERS[index]}.ESV`,
-    );
-    await expect(link).not.toHaveAttribute("target");
-    await expect(link).not.toHaveAttribute("rel");
+  for (const chapter of STARTING_CHAPTERS) {
+    const link = page.getByRole("link", { name: `Open ${chapter} on ESV.org in a new tab` });
+    await expect(link).toHaveAttribute("href", `https://www.esv.org/${chapter.replaceAll(" ", "+")}/`);
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
     await expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
   }
 
-  const ipadContext = await browser.newContext({
-    ...devices["iPad Pro 11"],
-    baseURL,
-    ignoreHTTPSErrors,
-  });
-  try {
-    const ipadPage = await ipadContext.newPage();
-    await openToday(ipadPage);
-    const ipadLink = ipadPage.getByRole("link", {
-      name: "Open Matthew 1 in YouVersion",
-    });
-    await expect(ipadLink).toHaveAttribute(
-      "href",
-      "https://www.bible.com/bible/59/MAT.1.ESV",
-    );
-    await expect(ipadLink).not.toHaveAttribute("target");
-    await expect(ipadLink).toHaveAttribute("referrerpolicy", "no-referrer");
-  } finally {
-    await ipadContext.close();
-  }
-
-  const desktopContext = await browser.newContext({
-    ...devices[browserName === "webkit" ? "Desktop Safari" : "Desktop Chrome"],
-    baseURL,
-    ignoreHTTPSErrors,
-  });
-  try {
-    const desktopPage = await desktopContext.newPage();
-    await openToday(desktopPage);
-    for (const chapter of STARTING_CHAPTERS) {
-      const link = desktopPage.getByRole("link", {
-        name: `Open ${chapter} on ESV.org in a new tab`,
-      });
-      await expect(link).toHaveAttribute(
-        "href",
-        `https://www.esv.org/${chapter.replaceAll(" ", "+")}/`,
-      );
-      await expect(link).toHaveAttribute("target", "_blank");
-      await expect(link).toHaveAttribute("rel", "noopener noreferrer");
-      await expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
-    }
-  } finally {
-    await desktopContext.close();
-  }
+  const edition = page.getByRole("link", { name: /Apple Books/ });
+  await expect(edition).toHaveAttribute("href", "https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322");
+  await expect(edition).toHaveAttribute("referrerpolicy", "no-referrer");
+  await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
+  await page.getByRole("button", { name: "Read more from Gospels" }).click();
+  await expect(page.getByRole("link", { name: /Open additional Matthew 2 / }))
+    .toHaveAttribute("href", "https://www.esv.org/Matthew+2/");
 });
 
 for (const colorScheme of ["light", "dark"] as const) {

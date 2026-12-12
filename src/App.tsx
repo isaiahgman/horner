@@ -29,11 +29,7 @@ import {
   decideReconciliation,
   resolveLoadedCloudState,
 } from "./data/reconcile.js";
-import {
-  bibleLinkFor,
-  isMobileOrTablet,
-  type NavigatorLike,
-} from "./domain/bible-links.js";
+import { bibleLinkFor } from "./domain/bible-links.js";
 import { parseBackupJson, serializeBackup } from "./domain/backup.js";
 import {
   LIST_IDS,
@@ -196,7 +192,6 @@ function OpenArrow() {
 function SessionRows({
   session,
   interactive,
-  mobileReader,
   onChange,
   onContinue,
   expandedListId,
@@ -204,7 +199,6 @@ function SessionRows({
 }: {
   readonly session: ReadingSession;
   readonly interactive: boolean;
-  readonly mobileReader: boolean;
   readonly onChange?: ((listId: ListId, completed: boolean) => void) | undefined;
   readonly onContinue?: ((listId: ListId) => void) | undefined;
   readonly expandedListId?: ListId | null | undefined;
@@ -215,7 +209,7 @@ function SessionRows({
       {LIST_IDS.map((listId, index) => {
         const reference = chapterReference(listId, session.chapters[listId]);
         const label = reference.label;
-        const link = bibleLinkFor(reference, mobileReader);
+        const link = bibleLinkFor(reference);
         const checked = coreCompleted(session, listId);
         const additional = additionalCompletedCount(session, listId);
         const canContinue = checked && Boolean(onContinue);
@@ -241,9 +235,7 @@ function SessionRows({
                   target={link.target}
                   rel={link.rel}
                   referrerPolicy="no-referrer"
-                  aria-label={mobileReader
-                    ? `Open ${label} in YouVersion`
-                    : `Open ${label} on ESV.org in a new tab`}
+                  aria-label={`Open ${label} on ESV.org in a new tab`}
                 >
                   {label}
                 </a>
@@ -280,7 +272,6 @@ function AdditionalChapterRow({
   offset,
   checked,
   interactive,
-  mobileReader,
   onChange,
 }: {
   readonly session: ReadingSession;
@@ -288,11 +279,10 @@ function AdditionalChapterRow({
   readonly offset: number;
   readonly checked: boolean;
   readonly interactive: boolean;
-  readonly mobileReader: boolean;
   readonly onChange?: ((completed: boolean) => void) | undefined;
 }) {
   const reference = chapterAtOffset(session, listId, offset);
-  const link = bibleLinkFor(reference, mobileReader);
+  const link = bibleLinkFor(reference);
   const firstChapter = READING_LIST_BY_ID[listId].chapters[0];
   const beginsAgain = offset > 0 && reference.id === firstChapter?.id;
   const positionId = `additional-position-${session.readingDate}-${listId}-${offset}`;
@@ -320,9 +310,7 @@ function AdditionalChapterRow({
             target={link.target}
             rel={link.rel}
             referrerPolicy="no-referrer"
-            aria-label={mobileReader
-              ? `Open additional ${reference.label} in YouVersion`
-              : `Open additional ${reference.label} on ESV.org in a new tab`}
+            aria-label={`Open additional ${reference.label} on ESV.org in a new tab`}
             aria-describedby={positionId}
           >
             {reference.label}
@@ -340,7 +328,6 @@ function AdditionalReadingPanel({
   revealedCount,
   showEarlier,
   interactive,
-  mobileReader,
   onToggleEarlier,
   onShowNext,
   onCollapse,
@@ -352,7 +339,6 @@ function AdditionalReadingPanel({
   readonly revealedCount: number;
   readonly showEarlier: boolean;
   readonly interactive: boolean;
-  readonly mobileReader: boolean;
   readonly onToggleEarlier: () => void;
   readonly onShowNext: () => void;
   readonly onCollapse: () => void;
@@ -423,7 +409,6 @@ function AdditionalReadingPanel({
               offset={offset}
               checked={checked}
               interactive={interactive && (isLatestCompleted || isNext)}
-              mobileReader={mobileReader}
               onChange={(nextChecked) => {
                 if (nextChecked) onComplete(completed);
                 else onUndo(completed);
@@ -478,12 +463,10 @@ function HistoryCard({ session, children }: {
 function HistoryAdditionalReading({
   session,
   interactive,
-  mobileReader,
   onUndo,
 }: {
   readonly session: ReadingSession;
   readonly interactive: boolean;
-  readonly mobileReader: boolean;
   readonly onUndo?: ((listId: ListId, expectedCompletedCount: number) => void) | undefined;
 }) {
   const [openLists, setOpenLists] = useState<ReadonlySet<ListId>>(() => new Set());
@@ -532,7 +515,6 @@ function HistoryAdditionalReading({
                     offset={offset}
                     checked
                     interactive={interactive && offset === completed - 1}
-                    mobileReader={mobileReader}
                     onChange={() => onUndo?.(listId, completed)}
                   />
                 ))}
@@ -1289,10 +1271,6 @@ export function App() {
     () => view === "history" ? state?.history.slice(-historyLimit).reverse() ?? [] : [],
     [view, state?.history, historyLimit],
   );
-  const mobileReader = useMemo(
-    () => isMobileOrTablet(navigator as Navigator & NavigatorLike),
-    [],
-  );
 
   if (!state) {
     return (
@@ -1653,6 +1631,17 @@ export function App() {
               <div>
                 <h2>Today</h2>
                 <p>{formatDate(state.activeSession.readingDate)}</p>
+                <a
+                  className="books-link"
+                  href="https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322"
+                  aria-label="Apple Books, open the ESV Reader’s Bible edition"
+                  referrerPolicy="no-referrer"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M12 7Q8 4 2 5v14q6-1 10 2 4-3 10-2V5q-6-1-10 2v14" />
+                  </svg>
+                  Apple Books
+                </a>
               </div>
               <ReadingLandscape />
             </div>
@@ -1681,7 +1670,6 @@ export function App() {
             <SessionRows
               session={state.activeSession}
               interactive={!reconciling}
-              mobileReader={mobileReader}
               onChange={updateToday}
               onContinue={revealContinuation}
               expandedListId={expandedListId}
@@ -1695,7 +1683,6 @@ export function App() {
                   revealedCount={revealedAdditionalCounts[listId] ?? 0}
                   showEarlier={showEarlierAdditional}
                   interactive={!reconciling}
-                  mobileReader={mobileReader}
                   onToggleEarlier={() => setShowEarlierAdditional((visible) => !visible)}
                   onShowNext={() => {
                     setRevealedAdditionalCounts((current) => ({
@@ -1738,7 +1725,6 @@ export function App() {
                 <SessionRows
                   session={session}
                   interactive={!reconciling && index === 0}
-                  mobileReader={mobileReader}
                   onChange={index === 0 ? (listId, completed) => {
                     try {
                       const current = prepareHistoryMutation(
@@ -1756,7 +1742,6 @@ export function App() {
                 <HistoryAdditionalReading
                   session={session}
                   interactive={!reconciling && index === 0}
-                  mobileReader={mobileReader}
                   onUndo={index === 0 ? (listId, expectedCompletedCount) => {
                     try {
                       const current = prepareHistoryMutation(

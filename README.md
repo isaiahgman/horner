@@ -15,8 +15,9 @@ PWA, which works offline after its first successful load. Reading needs no
 account; a verified Google sign-in adds cloud recovery and cross-device sync.
 New profiles start at Day 1, while existing progress is preserved.
 
-Chapter links open the ESV in YouVersion on supported phones and tablets, with
-Bible.com as the fallback. Desktop and laptop links open ESV.org.
+Tap a chapter to read that passage on ESV.org in a new tab. The separate
+**Apple Books** link on Today opens Crossway’s [ESV Reader’s Bible (Ebook)](https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322).
+Tap **Read** there if prompted and use the book’s contents to find the chapter.
 
 ## Your progress
 

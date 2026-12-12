@@ -241,6 +241,11 @@ class ArtifactTests(unittest.TestCase):
         with self.assertRaises(qa.Refused):
             qa.validate_file("index.html", b'<div id="root"></div><script type="module" src="https://react.dev/errors/"></script>')
 
+    def test_only_the_reader_edition_is_allowed_as_an_apple_books_link(self):
+        qa.validate_file("assets/app.js", b'const book="https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322";')
+        with self.assertRaises(qa.Refused):
+            qa.validate_file("assets/app.js", b'const book="https://books.apple.com/us/book/other/id123";')
+
     def test_no_archive_auth_forwarding(self):
         redirect = urllib.error.HTTPError("https://api.github.com", 302, "Found", {"Location": "https://example.blob.core.windows.net/file?secret=x"}, None)
         with patch.dict(os.environ, {"GH_TOKEN": "test-token"}), patch.object(qa, "request", side_effect=[redirect, b"zip"]) as call:
