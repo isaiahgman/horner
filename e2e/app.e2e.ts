@@ -409,7 +409,7 @@ test.describe("portable backup recovery", () => {
       await expect(restoredPage.getByRole("checkbox", { name: "Mark unread: Genesis 1" })).toBeVisible();
       await expect(restoredPage.getByRole("checkbox", { name: "Mark read: Job 1" })).toBeVisible();
       await expect(restoredPage.getByRole("checkbox", { name: "Mark read: Acts 2" })).toBeVisible();
-      await restoredPage.getByRole("button", { name: "Continue Gospels; 1 additional chapters read" }).click();
+      await restoredPage.getByRole("button", { name: "Continue Gospels; 1 additional chapter read" }).click();
       await expect(restoredPage.getByRole("checkbox", { name: "Mark additional chapter unread: Matthew 4" })).toBeVisible();
       await restoredPage.getByRole("button", { name: "History", exact: true }).click();
       const historyCard = restoredPage.locator(".history-card");

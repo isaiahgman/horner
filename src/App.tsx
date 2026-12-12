@@ -62,10 +62,19 @@ import {
   type ReadingState,
 } from "./domain/state.js";
 
+import { ReadingLandscape } from "./ReadingLandscape.js";
 import { isQaPreview, qaCommitSha, qaPrNumber } from "./qa-preview.js";
 
 type View = "today" | "history" | "settings";
 type SyncStatus = "local" | "syncing" | "saved" | "offline" | "denied" | "error";
+
+const SYNC_LABELS = {
+  local: "Device only",
+  saved: "Cloud saved",
+  syncing: "Syncing with cloud…",
+  offline: "Cloud unavailable",
+  error: "Cloud copy needs attention",
+} satisfies Record<Exclude<SyncStatus, "denied">, string>;
 
 interface ActiveProfileSnapshot {
   readonly generation: number;
@@ -152,9 +161,10 @@ function NavIcon({ view }: { readonly view: View }) {
   );
 }
 
-function formatDate(dateKey: string): string {
+function formatDate(dateKey: string, includeYear = false): string {
   return new Intl.DateTimeFormat(undefined, {
     weekday: "long",
+    year: includeYear ? "numeric" : undefined,
     month: "long",
     day: "numeric",
   }).format(new Date(`${dateKey}T12:00:00`));
@@ -172,6 +182,14 @@ function initialAdditionalRevealCount(completedAdditional: number): number {
   return Math.min(
     Math.max(3, completeBatches * 3),
     MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1,
+  );
+}
+
+function OpenArrow() {
+  return (
+    <svg className="open-arrow" aria-hidden="true" viewBox="0 0 20 20">
+      <path d="M4 16 16 4M5 4h11v11" />
+    </svg>
   );
 }
 
@@ -217,7 +235,7 @@ function SessionRows({
                 <span aria-hidden="true">{checked ? "✓" : ""}</span>
               </button>
               <div className="chapter-copy">
-                <span className="list-name">{index + 1}. {READING_LIST_BY_ID[listId].name}</span>
+                <span className="list-name"><b>{String(index + 1).padStart(2, "0")}</b> {READING_LIST_BY_ID[listId].name}</span>
                 <a
                   href={link.href}
                   target={link.target}
@@ -235,9 +253,9 @@ function SessionRows({
                   className="continue-button"
                   type="button"
                   aria-expanded={expandedListId === listId}
-                  aria-controls={continuationId}
+                  aria-controls={expandedListId === listId ? continuationId : undefined}
                   aria-label={additional > 0
-                    ? `Continue ${READING_LIST_BY_ID[listId].name}; ${additional} additional chapters read`
+                    ? `Continue ${READING_LIST_BY_ID[listId].name}; ${additional} additional ${additional === 1 ? "chapter" : "chapters"} read`
                     : `Read more from ${READING_LIST_BY_ID[listId].name}`}
                   onClick={() => onContinue?.(listId)}
                 >
@@ -245,7 +263,7 @@ function SessionRows({
                   <span aria-hidden="true">More</span>
                 </button>
               ) : (
-                <span className="open-arrow" aria-hidden="true">↗</span>
+                <OpenArrow />
               )}
             </div>
             {afterRow?.(listId)}
@@ -310,7 +328,7 @@ function AdditionalChapterRow({
             {reference.label}
           </a>
         </div>
-        <span className="open-arrow" aria-hidden="true">↗</span>
+        <OpenArrow />
       </div>
     </>
   );
@@ -344,7 +362,7 @@ function AdditionalReadingPanel({
   const completed = session.completedCounts[listId];
   const additional = additionalCompletedCount(session, listId);
   const boundedRevealed = Math.min(
-    revealedCount,
+    Math.max(revealedCount, initialAdditionalRevealCount(additional)),
     MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1,
   );
   // Keep the latest completed chapter, the next chapter, and a small preview
@@ -363,8 +381,8 @@ function AdditionalReadingPanel({
   const listName = READING_LIST_BY_ID[listId].name;
   const panelId = `continue-${session.readingDate}-${listId}`;
   const headingId = `${panelId}-heading`;
-  const canRevealNextBatch = additional >= boundedRevealed
-    && completed < MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION;
+  const nextBatchSize = Math.min(3, MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1 - boundedRevealed);
+  const canRevealNextBatch = additional >= boundedRevealed && nextBatchSize > 0;
 
   return (
     <section
@@ -417,7 +435,7 @@ function AdditionalReadingPanel({
 
       {canRevealNextBatch && (
         <button className="show-next-button" type="button" onClick={onShowNext}>
-          Show next 3 chapters
+          Show next {nextBatchSize} {nextBatchSize === 1 ? "chapter" : "chapters"}
         </button>
       )}
       {completed === MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION && (
@@ -429,6 +447,31 @@ function AdditionalReadingPanel({
         Collapse
       </button>
     </section>
+  );
+}
+
+const HISTORY_BATCH = 30;
+
+function HistoryCard({ session, children }: {
+  readonly session: ReadingSession;
+  readonly children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const additional = additionalCompletedCount(session);
+  return (
+    <details className="history-card" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <span>
+          <strong>{formatDate(session.readingDate, true)}</strong>
+          <small>
+            {completedCount(session)} of 10 completed
+            {additional > 0 ? ` · +${additional} more` : ""}
+          </small>
+        </span>
+        <span aria-hidden="true">⌄</span>
+      </summary>
+      {open && children}
+    </details>
   );
 }
 
@@ -505,7 +548,17 @@ function HistoryAdditionalReading({
 export function App() {
   const [state, setState] = useState<ReadingState>();
   const [view, setView] = useState<View>("today");
-  const [message, setMessage] = useState("");
+  const [historyLimit, setHistoryLimit] = useState(HISTORY_BATCH);
+  const [notice, setNotice] = useState<{ text: string; transient: boolean } | null>(null);
+  const setMessage = (text: string) => setNotice(text ? { text, transient: false } : null);
+  const setConfirmation = (text: string) => setNotice({ text, transient: true });
+
+  useEffect(() => {
+    if (!notice?.transient) return;
+    const timer = window.setTimeout(() => setNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   const [reloadRequired, setReloadRequired] = useState(false);
   const [account, setAccount] = useState<User | null>();
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
@@ -589,7 +642,7 @@ export function App() {
     setSyncStatus("denied");
     lockInteractions();
     setReloadRequired(true);
-    setMessage("Cloud has another version. Your device copy is safe; reload to choose which progress to keep.");
+    setMessage("");
   };
 
   const submitCloudSave = (next: ReadingState) => {
@@ -1081,6 +1134,9 @@ export function App() {
       unlockInteractions();
     }
     setReloadRequired(false);
+    setHistoryLimit(HISTORY_BATCH);
+    setNotice((current) => current?.transient ? null : current);
+    setStorageError("");
 
     if (!user) {
       explicitSignInRef.current = false;
@@ -1221,13 +1277,18 @@ export function App() {
     };
   }, []);
 
-  useEffect(() => {
+  const clearContinuation = () => {
     setExpandedListId(null);
     setRevealedAdditionalCounts({});
     setShowEarlierAdditional(false);
-  }, [account?.uid, state?.activeSession.readingDate]);
+  };
 
-  const history = useMemo(() => [...(state?.history ?? [])].reverse(), [state?.history]);
+  useEffect(clearContinuation, [account?.uid, state?.activeSession.readingDate]);
+
+  const history = useMemo(
+    () => view === "history" ? state?.history.slice(-historyLimit).reverse() ?? [] : [],
+    [view, state?.history, historyLimit],
+  );
   const mobileReader = useMemo(
     () => isMobileOrTablet(navigator as Navigator & NavigatorLike),
     [],
@@ -1249,25 +1310,23 @@ export function App() {
     );
   }
 
+  const navigate = (destination: View) => {
+    if (view !== destination) {
+      setView(destination);
+      if (notice?.transient) setNotice(null);
+      setHistoryLimit(HISTORY_BATCH);
+    }
+    window.scrollTo(0, 0);
+  };
+
   const todayCompleted = completedCount(state.activeSession);
   const todayAdditional = additionalCompletedCount(state.activeSession);
-  const syncLabel = isQaPreview
-    ? "QA preview · synthetic guest data only"
-    : reloadRequired
-    ? "Cloud version needs review"
-    : reconciling
-      ? "Checking cloud backup…"
-    : account
-      ? syncStatus === "syncing"
-        ? "Syncing with cloud…"
-        : syncStatus === "offline"
-          ? "Signed in — cloud unavailable"
-          : syncStatus === "error"
-            ? "Cloud copy needs attention"
-            : "Protected in cloud"
-      : syncStatus === "denied"
-        ? "Cloud access denied — check Settings"
-        : "Device only — sign in under Settings";
+  const syncLabel = isQaPreview ? "QA preview"
+    : reloadRequired ? "Cloud version needs review"
+    : reconciling ? "Checking cloud backup…"
+    : syncStatus === "denied" ? "Cloud access denied"
+    : account ? SYNC_LABELS[syncStatus]
+    : "Device only";
 
   const prepareTodayMutation = (): ReadingState | undefined => {
     if (reconcilingRef.current) return;
@@ -1307,7 +1366,7 @@ export function App() {
     try {
       const next = setCompletion(current, listId, completed);
       persistState(next);
-      if (!completed && next !== current) {
+      if (!completed && next !== current && expandedListId === listId) {
         setExpandedListId(null);
         setShowEarlierAdditional(false);
       }
@@ -1338,7 +1397,7 @@ export function App() {
       if (next === current) return;
       const reference = chapterAtOffset(current.activeSession, listId, expectedCompletedCount);
       persistState(next);
-      setMessage(`${reference.label} marked read. ${additionalCompletedCount(next.activeSession)} additional ${additionalCompletedCount(next.activeSession) === 1 ? "chapter" : "chapters"} today.`);
+      setConfirmation(`${reference.label} marked read. ${additionalCompletedCount(next.activeSession)} additional ${additionalCompletedCount(next.activeSession) === 1 ? "chapter" : "chapters"} today.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "That chapter could not be marked read.");
     }
@@ -1352,7 +1411,7 @@ export function App() {
       if (next === current) return;
       const reference = chapterAtOffset(current.activeSession, listId, expectedCompletedCount - 1);
       persistState(next);
-      setMessage(`${reference.label} marked unread.`);
+      setConfirmation(`${reference.label} marked unread.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "That reading could not be undone.");
     }
@@ -1399,8 +1458,12 @@ export function App() {
   };
 
   const exportBackup = () => {
-    downloadBackup(stateRef.current ?? state);
-    setMessage("Backup downloaded.");
+    try {
+      downloadBackup(stateRef.current ?? state);
+      setConfirmation("Backup download started.");
+    } catch {
+      setMessage("Backup download could not start. Check your browser’s download settings and try again.");
+    }
   };
 
   const importBackup = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -1427,12 +1490,15 @@ export function App() {
       if (!isActiveProfile(profile)) return;
       stateRef.current = imported;
       setState(imported);
+      clearContinuation();
       setStorageError("");
       submitCloudSave(imported);
-      setMessage("Backup restored.");
+      setConfirmation("Backup restored.");
     } catch (error) {
       if (isActiveProfile(profile)) {
-        setMessage(error instanceof Error ? error.message : "Could not restore this backup.");
+        setMessage(error instanceof SyntaxError
+          ? "This file is not valid JSON. Choose a Next Ten backup and try again."
+          : error instanceof Error ? error.message : "Could not restore this backup.");
       }
     } finally {
       unlockInteractions();
@@ -1452,9 +1518,10 @@ export function App() {
       if (!isActiveProfile(profile)) return;
       stateRef.current = fresh;
       setState(fresh);
+      clearContinuation();
       setStorageError("");
       submitCloudSave(fresh);
-      setMessage("Progress reset to Day 1. A safety backup was downloaded.");
+      setConfirmation("Progress reset to Day 1. A safety backup was downloaded.");
     } catch {
       if (isActiveProfile(profile)) {
         setMessage("Progress could not be reset. Your current reading was left unchanged.");
@@ -1467,7 +1534,7 @@ export function App() {
   const requestPersistentStorage = async () => {
     try {
       const granted = await navigator.storage?.persist?.();
-      setMessage(granted ? "This device granted persistent storage." : "Storage stays local; keep regular JSON backups.");
+      setMessage(granted ? "This device granted persistent storage." : "Keep regular JSON backups on this device.");
     } catch {
       setMessage("This browser could not change its storage setting. Cloud protection and JSON backups still work.");
     }
@@ -1537,7 +1604,7 @@ export function App() {
         localWriteRef.current += 1;
         await activateGuestProfile(generation);
       }
-      setMessage("Signed out. Your account progress is hidden; this device's guest profile is ready.");
+      setConfirmation("Signed out. Your guest profile is ready.");
     } catch {
       setMessage("Sign-out did not finish. Try again when you are online.");
     } finally {
@@ -1555,10 +1622,26 @@ export function App() {
         </aside>
       )}
       <header className="topbar">
-        <div className="brand-mark" aria-hidden="true">10</div>
-        <div>
+        <div className="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+            <path d="M16 12Q12 9 3 9v15q8 0 13 3 5-3 13-3V9q-9 0-13 3v15M7 9V5q5 0 9 4 4-4 9-4v4" />
+          </svg>
+        </div>
+        <div className="wordmark">
           <p className="eyebrow">Horner reading</p>
           <h1>Next Ten</h1>
+        </div>
+        <div
+          className={`sync-status ${syncStatus === "denied" || syncStatus === "error" || reloadRequired ? "is-warning" : ""}`}
+          role="status"
+        >
+          <button type="button" onClick={() => navigate("settings")} aria-label={`${syncLabel}. Open backup options`}>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              {account ? <path d="M6 18a4.5 4.5 0 0 1-.3-9 6.5 6.5 0 0 1 12.7 1A4 4 0 1 1 19 18Z" />
+                : <path d="M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2Zm3 16h4" />}
+            </svg>
+            {syncLabel}
+          </button>
         </div>
       </header>
 
@@ -1568,21 +1651,25 @@ export function App() {
           <section className="today-view">
             <div className="session-heading">
               <div>
-                <p className="eyebrow">{formatDate(state.activeSession.readingDate)}</p>
-                <h2>Here are your next ten.</h2>
+                <h2>Today</h2>
+                <p>{formatDate(state.activeSession.readingDate)}</p>
               </div>
-              <div
-                className="progress-orb"
-                role="progressbar"
-                aria-label="Chapters completed today"
-                aria-valuemin={0}
-                aria-valuemax={10}
-                aria-valuenow={todayCompleted}
-              >
-                <strong>{todayCompleted}</strong><span>/10</span>
-              </div>
+              <ReadingLandscape />
             </div>
-            <div className="progress-track" aria-hidden="true"><span style={{ width: `${todayCompleted * 10}%` }} /></div>
+            <div
+              className="reading-progress"
+              role="progressbar"
+              aria-label="Chapters completed today"
+              aria-valuemin={0}
+              aria-valuemax={10}
+              aria-valuenow={todayCompleted}
+              aria-valuetext={`${todayCompleted} of 10 chapters read`}
+            >
+              <div className="progress-track" aria-hidden="true">
+                {LIST_IDS.map((id, index) => <span key={id} className={index < todayCompleted ? "filled" : ""} />)}
+              </div>
+              <span><strong>{todayCompleted}</strong> / 10</span>
+            </div>
             {(todayCompleted === 10 || todayAdditional > 0) && (
               <div className="reading-summary" role="status" aria-live="polite">
                 {todayCompleted === 10 && <strong>Today&apos;s ten are complete.</strong>}
@@ -1591,14 +1678,6 @@ export function App() {
                 )}
               </div>
             )}
-            <div
-              className={`sync-chip ${account ? "is-cloud" : ""} ${syncStatus === "denied" || syncStatus === "error" ? "is-warning" : ""}`}
-              role="status"
-              aria-live="polite"
-            >
-              <span aria-hidden="true">{account ? "●" : "○"}</span>
-              {syncLabel}
-            </div>
             <SessionRows
               session={state.activeSession}
               interactive={!reconciling}
@@ -1613,10 +1692,7 @@ export function App() {
                 <AdditionalReadingPanel
                   session={state.activeSession}
                   listId={listId}
-                  revealedCount={revealedAdditionalCounts[listId]
-                    ?? initialAdditionalRevealCount(
-                      additionalCompletedCount(state.activeSession, listId),
-                    )}
+                  revealedCount={revealedAdditionalCounts[listId] ?? 0}
                   showEarlier={showEarlierAdditional}
                   interactive={!reconciling}
                   mobileReader={mobileReader}
@@ -1625,9 +1701,10 @@ export function App() {
                     setRevealedAdditionalCounts((current) => ({
                       ...current,
                       [listId]: Math.min(
-                        (current[listId] ?? initialAdditionalRevealCount(
-                          additionalCompletedCount(state.activeSession, listId),
-                        )) + 3,
+                        Math.max(
+                          current[listId] ?? 0,
+                          initialAdditionalRevealCount(additionalCompletedCount(state.activeSession, listId)),
+                        ) + 3,
                         MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1,
                       ),
                     }));
@@ -1646,7 +1723,7 @@ export function App() {
                 />
               ) : null}
             />
-            <p className="quiet-note">Unchecked chapters stay here. Every chapter you mark read advances this list after the {formatHour(state.settings.rolloverHour)} reading-day boundary.</p>
+            <p className="quiet-note">Your next reading day starts at {formatHour(state.settings.rolloverHour)} Unread chapters stay in place.</p>
           </section>
         )}
 
@@ -1657,19 +1734,7 @@ export function App() {
             {history.length === 0 ? (
               <div className="empty-state">Your completed reading days will appear here after the first rollover.</div>
             ) : history.map((session, index) => (
-              <details className="history-card" key={session.readingDate}>
-                <summary>
-                  <span>
-                    <strong>{formatDate(session.readingDate)}</strong>
-                    <small>
-                      {completedCount(session)} of 10 completed
-                      {additionalCompletedCount(session) > 0
-                        ? ` · +${additionalCompletedCount(session)} more`
-                        : ""}
-                    </small>
-                  </span>
-                  <span aria-hidden="true">⌄</span>
-                </summary>
+              <HistoryCard key={session.readingDate} session={session}>
                 <SessionRows
                   session={session}
                   interactive={!reconciling && index === 0}
@@ -1712,7 +1777,7 @@ export function App() {
                         expectedCompletedCount - 1,
                       );
                       persistState(next);
-                      setMessage(`${reference.label} removed from this reading day.`);
+                      setConfirmation(`${reference.label} removed from this reading day.`);
                     } catch (error) {
                       setMessage(error instanceof Error
                         ? error.message
@@ -1721,8 +1786,17 @@ export function App() {
                   } : undefined}
                 />
                 {index === 0 && <p className="quiet-note">You can correct the latest reading until a later chapter in that list is marked complete.</p>}
-              </details>
+              </HistoryCard>
             ))}
+            {history.length < state.history.length && (
+              <button
+                className="show-next-button"
+                type="button"
+                onClick={() => setHistoryLimit((limit) => limit + HISTORY_BATCH)}
+              >
+                Show older days
+              </button>
+            )}
           </section>
         )}
 
@@ -1735,13 +1809,13 @@ export function App() {
             ) : <div className={`setting-card cloud-card ${account ? "connected" : ""}`}>
               {account ? (
                 <>
-                  <div><strong>{syncStatus === "saved" ? "Cloud protection is on." : "Signed in to cloud."}</strong><p>{account.email} · {syncStatus === "syncing" ? "Checking and saving…" : syncStatus === "offline" ? "Cloud unavailable; device copy is safe" : syncStatus === "error" ? "Cloud copy could not be read; device copy was not uploaded" : syncStatus === "denied" ? "Another cloud version needs review" : "All changes saved"}</p><p>Only this verified Google account can read the cloud copy.</p></div>
+                  <div><strong>{syncStatus === "saved" ? "Cloud protection is on." : "Signed in to cloud."}</strong><p>{account.email} · {syncStatus === "syncing" ? "Checking and saving…" : syncStatus === "offline" ? "Cloud unavailable" : syncStatus === "error" ? "Cloud copy could not be read. This device did not upload changes." : syncStatus === "denied" ? "Another cloud version needs review" : "All changes saved"}</p><p>Only this verified Google account can read the cloud copy.</p></div>
                   {(syncStatus === "offline" || syncStatus === "error") && <button type="button" onClick={() => void requestCloudReconciliation()} disabled={reconciling}>Retry cloud</button>}
                   <button type="button" onClick={signOut} disabled={reconciling}>Sign out</button>
                 </>
               ) : (
                 <>
-                  <div><strong>{syncStatus === "denied" ? "Cloud access needs attention." : "Protect your progress."}</strong><p>Sign in with your Google account so clearing browser data or changing phones does not erase your reading history.</p></div>
+                  <div><strong>{syncStatus === "denied" ? "Cloud access needs attention." : "Protect your progress"}</strong><p>Sign in with your Google account so clearing browser data or changing phones does not erase your reading history.</p></div>
                   <button className="primary-button" type="button" onClick={signIn} disabled={reconciling}>{reconciling ? "Checking cloud…" : "Sign in with Google"}</button>
                 </>
               )}
@@ -1768,7 +1842,7 @@ export function App() {
               </select>
             </div>
             <div className="setting-card stack">
-              <div><strong>Portable backup.</strong><p>{isQaPreview ? "Export synthetic test progress only. Do not use this temporary preview for personal reading." : "Cloud sync is automatic when signed in. JSON gives you an additional independent copy whenever you want one."}</p></div>
+              <div><strong>Portable backup</strong><p>{isQaPreview ? "Export synthetic test progress only. Do not use this temporary preview for personal reading." : "Cloud sync is automatic when signed in. JSON gives you an additional independent copy whenever you want one."}</p></div>
               <button type="button" onClick={exportBackup}>Export JSON backup</button>
               {!isQaPreview && <>
                 <button type="button" onClick={() => importInputRef.current?.click()} disabled={reconciling}>Import JSON backup</button>
@@ -1781,21 +1855,26 @@ export function App() {
         )}
       </main>
 
-      {message && (
+      {(reloadRequired || notice) && (
         <div className="toast" role="status" aria-live="polite">
-          <span>{message}</span>
+          <span>{reloadRequired
+            ? "Cloud has another version. Reload to choose which progress to keep."
+            : notice?.text}</span>
           <button
             type="button"
             aria-label={reloadRequired ? "Reload and reconcile cloud progress" : "Dismiss message"}
-            onClick={() => reloadRequired ? window.location.reload() : setMessage("")}
+            onClick={() => {
+              if (reloadRequired) window.location.reload();
+              else setNotice(null);
+            }}
           >{reloadRequired ? "Reload" : "×"}</button>
         </div>
       )}
 
       <nav className="bottom-nav" aria-label="Main navigation">
-        <button aria-current={view === "today" ? "page" : undefined} className={view === "today" ? "active" : ""} onClick={() => setView("today")} type="button"><NavIcon view="today" />Today</button>
-        <button aria-current={view === "history" ? "page" : undefined} className={view === "history" ? "active" : ""} onClick={() => setView("history")} type="button"><NavIcon view="history" />History</button>
-        <button aria-current={view === "settings" ? "page" : undefined} className={view === "settings" ? "active" : ""} onClick={() => setView("settings")} type="button"><NavIcon view="settings" />Settings</button>
+        <button aria-current={view === "today" ? "page" : undefined} className={view === "today" ? "active" : ""} onClick={() => navigate("today")} type="button"><NavIcon view="today" />Today</button>
+        <button aria-current={view === "history" ? "page" : undefined} className={view === "history" ? "active" : ""} onClick={() => navigate("history")} type="button"><NavIcon view="history" />History</button>
+        <button aria-current={view === "settings" ? "page" : undefined} className={view === "settings" ? "active" : ""} onClick={() => navigate("settings")} type="button"><NavIcon view="settings" />Settings</button>
       </nav>
     </div>
   );

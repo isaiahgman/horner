@@ -42,7 +42,10 @@ can open the installed Bible app, with Bible.com as the automatic fallback. On
 a desktop or laptop, it opens the chapter on ESV.org in a new tab. Checking a
 core row leaves all ten references in place for the entire session. The count
 and progress bar remain out of ten; any additional chapters are reported in a
-separate, quieter total.
+separate, quieter total. The progress bar has ten segments. Both the chapter
+reference and its arrow open the passage. The checkbox and continuation
+control have separate touch targets. Tapping the device or cloud status opens
+Settings. Each navigation destination opens at the top.
 
 A completed core row offers a per-list continuation control. Opening it reveals
 the next three consecutive references without changing progress. Additional
@@ -55,7 +58,9 @@ time; adding such a mode must keep continuation separate from the core flow.
 
 History is secondary. It lists only sessions the reader actually had, shows the
 core completed count plus a separate additional count, and can reveal the ten
-core results and exact additional references. The home screen must not show
+core results and exact additional references. The newest 30 dated summaries
+appear first. **Show older days** reveals the next 30, and chapter controls
+load when a day is expanded. The home screen must not show
 backlogs, streak pressure, missed-day warnings, charts, or productivity scores.
 
 Signed-out reading belongs to a guest profile. Each verified Google account has
