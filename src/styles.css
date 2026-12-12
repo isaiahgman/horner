@@ -242,7 +242,7 @@ main {
 
 .session-heading {
   display: grid;
-  grid-template-columns: 46% 1fr;
+  grid-template-columns: 46% minmax(0, 1fr);
   align-items: center;
   gap: 5px;
 }
@@ -997,7 +997,7 @@ main {
   }
 }
 
-@media (max-width: 859px) {
+@media (max-width: 659px) {
   .bottom-nav button.active {
     background: linear-gradient(currentColor, currentColor) center top / 46px 3px no-repeat;
   }
@@ -1012,14 +1012,37 @@ main {
   .continuation-panel { padding: 10px; }
 }
 
-@media (min-width: 860px) {
+/* A narrow, tall reading pane or a half-width tablet window. */
+@media (max-width: 659px) and (min-height: 900px), (min-width: 460px) and (max-width: 659px) {
+  .app-shell { --gutter: clamp(16px, 4vw, 26px); }
+  .topbar { padding-block: calc(10px + env(safe-area-inset-top)) 10px; }
+  main { padding-top: 14px; }
+  .bottom-nav button {
+    display: flex;
+    justify-content: center;
+    gap: 7px;
+    min-height: 54px;
+  }
+  .chapter-row {
+    min-height: clamp(58px, 6.5vh, 72px);
+    padding-block: 5px;
+  }
+  .chapter-copy a { font-size: 24px; }
+  .reading-progress { max-width: 370px; margin: 0 auto 10px; }
+  .session-heading h2 { font-size: clamp(50px, 12vw, 64px); }
+  .engraving { width: 100%; max-width: 248px; justify-self: end; }
+}
+
+@media (min-width: 660px) {
   .app-shell {
     --page-width: 1200px;
     padding-bottom: 32px;
   }
 
+  html { scroll-padding-bottom: 20px; }
+
   .topbar {
-    padding-block: 23px;
+    padding-block: calc(23px + env(safe-area-inset-top)) 23px;
   }
 
   .brand-mark { width: 52px; }
@@ -1088,11 +1111,80 @@ main {
   .secondary-view { max-width: 620px; margin: auto; }
 }
 
-@media (min-width: 860px) and (min-height: 680px) {
+@media (min-width: 660px) and (min-height: 680px) {
   .frontispiece {
     position: sticky;
     top: 32px;
   }
+}
+
+/* A two-page spread still fits at two-thirds width in iPad Split View. */
+@media (min-width: 660px) and (max-width: 979px) {
+  .app-shell { --gutter: 3.5vw; }
+  .topbar { padding-block: calc(12px + env(safe-area-inset-top)) 12px; }
+  .brand-mark { width: 42px; }
+  .topbar h1 { font-size: 29px; }
+  .sync-status { width: 144px; }
+  .sync-status button { font-size: 12px; }
+  .bottom-nav { gap: 2.5vw; }
+  .bottom-nav button { font-size: 18px; gap: 5px; }
+  main { padding-top: 24px; }
+  .today-view { grid-template-columns: minmax(0, 38fr) minmax(0, 56fr); gap: 6%; }
+  .session-heading { gap: 20px; }
+  .session-heading h2 { font-size: 66px; }
+  .session-heading p { font-size: 21px; margin-top: 7px; }
+  .books-link { font-size: 14px; }
+  .reading-progress { font-size: 20px; margin-top: 14px; gap: 10px; }
+  .chapter-row {
+    grid-template-columns: 51px minmax(0, 1fr) 46px;
+    min-height: clamp(62px, 8vh, 76px);
+    padding-block: 6px;
+  }
+  .chapter-copy a { font-size: 25px; }
+  .list-name { font-size: 10px; }
+}
+
+@media (min-width: 660px) and (max-width: 749px) {
+  .bottom-nav button svg { display: none; }
+}
+
+@media (min-width: 980px) and (max-height: 900px) {
+  .topbar { padding-block: calc(14px + env(safe-area-inset-top)) 14px; }
+  main { padding-top: 22px; }
+  .chapter-row { min-height: clamp(62px, 8.25vh, 76px); padding-block: 6px; }
+  .chapter-copy a { font-size: 27px; }
+}
+
+/* Keep chapters visible when Safari has very little vertical space. */
+@media (max-height: 540px) {
+  .topbar { padding-block: calc(6px + env(safe-area-inset-top)) 8px; }
+  main { padding-top: 12px; }
+  .session-heading { gap: 10px; }
+  .session-heading h2 { font-size: 46px; }
+  .session-heading p { margin-top: 4px; font-size: 17px; }
+  .books-link { margin-top: 0; font-size: 13px; }
+  .engraving { max-width: min(50vh, 100%); }
+  .reading-progress { margin: 0 auto 6px; height: 28px; font-size: 18px; }
+  .chapter-row { min-height: 58px; padding-block: 4px; }
+  .chapter-copy a { font-size: 23px; }
+}
+
+@media (max-height: 540px) and (max-width: 659px) {
+  .bottom-nav button { display: flex; justify-content: center; min-height: 46px; }
+  .bottom-nav button svg { display: none; }
+  .engraving { justify-self: end; }
+}
+
+@media (min-width: 460px) and (max-width: 659px) and (max-height: 450px) {
+  .session-heading { grid-template-columns: 1fr auto; }
+  .session-heading > div:first-child {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .session-heading p { grid-column: 1 / -1; }
+  .books-link { grid-area: 1 / 2; }
+  .engraving { width: 25vw; margin: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
