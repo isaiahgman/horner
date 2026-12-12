@@ -108,7 +108,9 @@ def read_bundle(data, digest):
             if entry.isdir():
                 continue
             require(name not in names and name != "." and not any(part.startswith(".") for part in PurePosixPath(name).parts), "Duplicate or hidden tar file")
-            require(PurePosixPath(name).suffix in {".html", ".js", ".css", ".svg", ".png", ".ico", ".webmanifest", ".json", ".txt"}, "Unexpected non-static file")
+            require(name in {"olive-grove.webp", "eb-garamond.woff2", "eb-garamond-italic.woff2"} or
+                    PurePosixPath(name).suffix in {".html", ".js", ".css", ".svg", ".png", ".ico", ".webmanifest", ".json", ".txt"},
+                    "Unexpected non-static file")
             total += entry.size
             require(0 <= entry.size <= MAX_TAR and total <= MAX_TAR, "Expanded bundle too large")
             names.add(name)

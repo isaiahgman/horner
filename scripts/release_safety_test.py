@@ -33,7 +33,10 @@ def tar(entries=None):
     with tarfile.open(fileobj=data, mode="w") as archive:
         for name, body, kind in entries or [("./index.html", b"<html></html>", tarfile.REGTYPE),
                                           ("./sw.js", b"// service worker", tarfile.REGTYPE),
-                                          ("./manifest.webmanifest", b"{}", tarfile.REGTYPE)]:
+                                          ("./manifest.webmanifest", b"{}", tarfile.REGTYPE),
+                                          ("./olive-grove.webp", b"art", tarfile.REGTYPE),
+                                          ("./eb-garamond.woff2", b"roman", tarfile.REGTYPE),
+                                          ("./eb-garamond-italic.woff2", b"italic", tarfile.REGTYPE)]:
             entry = tarfile.TarInfo(name)
             entry.type = kind
             entry.size = len(body) if kind == tarfile.REGTYPE else 0

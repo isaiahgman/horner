@@ -58,7 +58,6 @@ import {
   type ReadingState,
 } from "./domain/state.js";
 
-import { ReadingLandscape } from "./ReadingLandscape.js";
 import { isQaPreview, qaCommitSha, qaPrNumber } from "./qa-preview.js";
 
 type View = "today" | "history" | "settings";
@@ -181,6 +180,38 @@ function initialAdditionalRevealCount(completedAdditional: number): number {
   );
 }
 
+function ReadingBranch({ completed }: { readonly completed: number }) {
+  // Each olive leaf starts on the stem, alternating sides from left to right.
+  const heights = [18, 17, 16, 16, 17, 18, 19, 19, 18, 17];
+  return (
+    <svg className="progress-track" aria-hidden="true" viewBox="0 0 280 35">
+      <path d="M1 19Q52 13 134 18T279 15" />
+      {LIST_IDS.map((id, index) => (
+        <g
+          key={id}
+          className={index < completed ? "filled" : ""}
+          transform={`translate(${index * 26 + 7} ${heights[index]}) scale(1 ${index % 2 ? -1 : 1})`}
+        >
+          <path d="M0 0C7-1 13-2 22-13 10-13 4-8 0 0Z" />
+          <path className="vein" d="M0 0Q5-5 14-9" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function CheckMark({ checked }: { readonly checked: boolean }) {
+  return (
+    <span aria-hidden="true">
+      {checked && (
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <path d="M3 12q.5-3 3-1l4 4Q16 6 23 3q-7 6-12 16-1 2-3 0Z" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
 function OpenArrow() {
   return (
     <svg className="open-arrow" aria-hidden="true" viewBox="0 0 20 20">
@@ -226,7 +257,7 @@ function SessionRows({
                 disabled={!interactive}
                 onClick={() => onChange?.(listId, !checked)}
               >
-                <span aria-hidden="true">{checked ? "✓" : ""}</span>
+                <CheckMark checked={checked} />
               </button>
               <div className="chapter-copy">
                 <span className="list-name"><b>{String(index + 1).padStart(2, "0")}</b> {READING_LIST_BY_ID[listId].name}</span>
@@ -301,7 +332,7 @@ function AdditionalChapterRow({
           disabled={!interactive}
           onClick={() => onChange?.(!checked)}
         >
-          <span aria-hidden="true">{checked ? "✓" : ""}</span>
+          <CheckMark checked={checked} />
         </button>
         <div className="additional-copy">
           <span id={positionId}>Additional chapter {offset}</span>
@@ -1600,15 +1631,21 @@ export function App() {
         </aside>
       )}
       <header className="topbar">
-        <div className="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-            <path d="M16 12Q12 9 3 9v15q8 0 13 3 5-3 13-3V9q-9 0-13 3v15M7 9V5q5 0 9 4 4-4 9-4v4" />
-          </svg>
-        </div>
+        <svg className="brand-mark" aria-hidden="true" viewBox="0 0 56 48" fill="currentColor">
+          <path d="M27 42C21 37 12 36 5 37V16q14-1 22 6Zm2 0q8-6 22-5V16q-14-1-22 6Z" />
+          <path fill="none" stroke="currentColor" strokeWidth="1.7" d="M2 20v20q15-1 26 5 11-6 26-5V20M9 13q9 0 15 4m23-4q-9 0-15 4" />
+          <path fill="var(--warm)" d="M26.5 1h3l-.4 5.5L34 6v3l-4.9-.5.4 9h-3l.4-9L22 9V6l4.9.5Z" />
+          <path stroke="var(--warm)" strokeWidth="1.25" d="m16 2 5 10M10 7l7 5M40 2l-5 10m11-5-7 5" />
+        </svg>
         <div className="wordmark">
+          <h1>Next <em>Ten</em></h1>
           <p className="eyebrow">Horner reading</p>
-          <h1>Next Ten</h1>
         </div>
+        <nav className="bottom-nav" aria-label="Main navigation">
+          <button aria-current={view === "today" ? "page" : undefined} className={view === "today" ? "active" : ""} onClick={() => navigate("today")} type="button"><NavIcon view="today" />Today</button>
+          <button aria-current={view === "history" ? "page" : undefined} className={view === "history" ? "active" : ""} onClick={() => navigate("history")} type="button"><NavIcon view="history" />History</button>
+          <button aria-current={view === "settings" ? "page" : undefined} className={view === "settings" ? "active" : ""} onClick={() => navigate("settings")} type="button"><NavIcon view="settings" />Settings</button>
+        </nav>
         <div
           className={`sync-status ${syncStatus === "denied" || syncStatus === "error" || reloadRequired ? "is-warning" : ""}`}
           role="status"
@@ -1627,90 +1664,94 @@ export function App() {
         {storageError && <div className="storage-alert" role="alert">{storageError}</div>}
         {view === "today" && (
           <section className="today-view">
-            <div className="session-heading">
-              <div>
-                <h2>Today</h2>
-                <p>{formatDate(state.activeSession.readingDate)}</p>
-                <a
-                  className="books-link"
-                  href="https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322"
-                  aria-label="Apple Books, open the ESV Reader’s Bible edition"
-                  referrerPolicy="no-referrer"
-                >
-                  <svg aria-hidden="true" viewBox="0 0 24 24">
-                    <path d="M12 7Q8 4 2 5v14q6-1 10 2 4-3 10-2V5q-6-1-10 2v14" />
-                  </svg>
-                  Apple Books
-                </a>
+            <div className="frontispiece">
+              <div className="session-heading">
+                <div>
+                  <h2>Today</h2>
+                  <p>{formatDate(state.activeSession.readingDate)}</p>
+                  <a
+                    className="books-link"
+                    href="https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322"
+                    aria-label="Apple Books, open the ESV Reader’s Bible edition"
+                    referrerPolicy="no-referrer"
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M12 7Q8 4 2 5v14q6-1 10 2 4-3 10-2V5q-6-1-10 2v14" />
+                    </svg>
+                    Apple Books
+                  </a>
+                </div>
+                <div className="engraving" aria-hidden="true">
+                  <img src="./olive-grove.webp" width="1100" height="550" alt="" />
+                </div>
               </div>
-              <ReadingLandscape />
+              <div
+                className="reading-progress"
+                role="progressbar"
+                aria-label="Chapters completed today"
+                aria-valuemin={0}
+                aria-valuemax={10}
+                aria-valuenow={todayCompleted}
+                aria-valuetext={`${todayCompleted} of 10 chapters read`}
+              >
+                <ReadingBranch completed={todayCompleted} />
+                <span><strong>{todayCompleted}</strong> <em>of</em> 10</span>
+              </div>
+              {(todayCompleted === 10 || todayAdditional > 0) && (
+                <div className="reading-summary" role="status" aria-live="polite">
+                  {todayCompleted === 10 && <strong>Today&apos;s ten are complete.</strong>}
+                  {todayAdditional > 0 && (
+                    <span>Beyond the ten · {todayAdditional} {todayAdditional === 1 ? "chapter" : "chapters"}</span>
+                  )}
+                </div>
+              )}
             </div>
-            <div
-              className="reading-progress"
-              role="progressbar"
-              aria-label="Chapters completed today"
-              aria-valuemin={0}
-              aria-valuemax={10}
-              aria-valuenow={todayCompleted}
-              aria-valuetext={`${todayCompleted} of 10 chapters read`}
-            >
-              <div className="progress-track" aria-hidden="true">
-                {LIST_IDS.map((id, index) => <span key={id} className={index < todayCompleted ? "filled" : ""} />)}
-              </div>
-              <span><strong>{todayCompleted}</strong> / 10</span>
+            <div className="readings">
+              <SessionRows
+                session={state.activeSession}
+                interactive={!reconciling}
+                onChange={updateToday}
+                onContinue={revealContinuation}
+                expandedListId={expandedListId}
+                afterRow={(listId) => (
+                  expandedListId === listId
+                  && coreCompleted(state.activeSession, listId)
+                ) ? (
+                  <AdditionalReadingPanel
+                    session={state.activeSession}
+                    listId={listId}
+                    revealedCount={revealedAdditionalCounts[listId] ?? 0}
+                    showEarlier={showEarlierAdditional}
+                    interactive={!reconciling}
+                    onToggleEarlier={() => setShowEarlierAdditional((visible) => !visible)}
+                    onShowNext={() => {
+                      setRevealedAdditionalCounts((current) => ({
+                        ...current,
+                        [listId]: Math.min(
+                          Math.max(
+                            current[listId] ?? 0,
+                            initialAdditionalRevealCount(additionalCompletedCount(state.activeSession, listId)),
+                          ) + 3,
+                          MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1,
+                        ),
+                      }));
+                      setShowEarlierAdditional(false);
+                    }}
+                    onCollapse={() => {
+                      setExpandedListId(null);
+                      setShowEarlierAdditional(false);
+                    }}
+                    onComplete={(expectedCompletedCount) => {
+                      completeAdditional(listId, expectedCompletedCount);
+                    }}
+                    onUndo={(expectedCompletedCount) => {
+                      undoAdditional(listId, expectedCompletedCount);
+                    }}
+                  />
+                ) : null}
+              />
+              <p className="quiet-note">Your next reading day starts at {formatHour(state.settings.rolloverHour)} Unread chapters stay in place.</p>
             </div>
-            {(todayCompleted === 10 || todayAdditional > 0) && (
-              <div className="reading-summary" role="status" aria-live="polite">
-                {todayCompleted === 10 && <strong>Today&apos;s ten are complete.</strong>}
-                {todayAdditional > 0 && (
-                  <span>Beyond the ten · {todayAdditional} {todayAdditional === 1 ? "chapter" : "chapters"}</span>
-                )}
-              </div>
-            )}
-            <SessionRows
-              session={state.activeSession}
-              interactive={!reconciling}
-              onChange={updateToday}
-              onContinue={revealContinuation}
-              expandedListId={expandedListId}
-              afterRow={(listId) => (
-                expandedListId === listId
-                && coreCompleted(state.activeSession, listId)
-              ) ? (
-                <AdditionalReadingPanel
-                  session={state.activeSession}
-                  listId={listId}
-                  revealedCount={revealedAdditionalCounts[listId] ?? 0}
-                  showEarlier={showEarlierAdditional}
-                  interactive={!reconciling}
-                  onToggleEarlier={() => setShowEarlierAdditional((visible) => !visible)}
-                  onShowNext={() => {
-                    setRevealedAdditionalCounts((current) => ({
-                      ...current,
-                      [listId]: Math.min(
-                        Math.max(
-                          current[listId] ?? 0,
-                          initialAdditionalRevealCount(additionalCompletedCount(state.activeSession, listId)),
-                        ) + 3,
-                        MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1,
-                      ),
-                    }));
-                    setShowEarlierAdditional(false);
-                  }}
-                  onCollapse={() => {
-                    setExpandedListId(null);
-                    setShowEarlierAdditional(false);
-                  }}
-                  onComplete={(expectedCompletedCount) => {
-                    completeAdditional(listId, expectedCompletedCount);
-                  }}
-                  onUndo={(expectedCompletedCount) => {
-                    undoAdditional(listId, expectedCompletedCount);
-                  }}
-                />
-              ) : null}
-            />
-            <p className="quiet-note">Your next reading day starts at {formatHour(state.settings.rolloverHour)} Unread chapters stay in place.</p>
           </section>
         )}
 
@@ -1855,12 +1896,6 @@ export function App() {
           >{reloadRequired ? "Reload" : "×"}</button>
         </div>
       )}
-
-      <nav className="bottom-nav" aria-label="Main navigation">
-        <button aria-current={view === "today" ? "page" : undefined} className={view === "today" ? "active" : ""} onClick={() => navigate("today")} type="button"><NavIcon view="today" />Today</button>
-        <button aria-current={view === "history" ? "page" : undefined} className={view === "history" ? "active" : ""} onClick={() => navigate("history")} type="button"><NavIcon view="history" />History</button>
-        <button aria-current={view === "settings" ? "page" : undefined} className={view === "settings" ? "active" : ""} onClick={() => navigate("settings")} type="button"><NavIcon view="settings" />Settings</button>
-      </nav>
     </div>
   );
 }

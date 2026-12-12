@@ -49,7 +49,14 @@ HOSTING_CONFIG = {"headers": [{"glob": "**", "headers": {
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
     "Cache-Control": "no-store",
 }}]}
-FIXED_FILES = {"index.html", "qa-build.json", "manifest.webmanifest", "icon.svg",
+# Only these exact local illustration, type and license files may ship in QA.
+READING_ASSETS = {
+    "olive-grove.webp": "f446e01f11b6f2d522a78acbc2b29e7c93587cbf5404b2bbccad6967679f1123",
+    "eb-garamond.woff2": "88603384163d301aebd5bd769832a8bfe3c9004ec24178417b9817f0ad32c63b",
+    "eb-garamond-italic.woff2": "c664773f7e1d42d36326aa457becf7674236168c74cf7d74e87e5778ef7640f9",
+    "eb-garamond-OFL.txt": "f03c8eda63076cd52317dcd40aa04db8472d4cb592dfaafa385129dfdafc7f9c",
+}
+FIXED_FILES = set(READING_ASSETS) | {"index.html", "qa-build.json", "manifest.webmanifest", "icon.svg",
                "sw.js", "favicon.ico", "apple-touch-icon-180x180.png", "pwa-64x64.png",
                "pwa-192x192.png", "pwa-512x512.png", "maskable-icon-512x512.png"}
 ASSET_PATH = re.compile(r"(?:assets/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:js|css)|workbox-[A-Za-z0-9_-]+\.js)\Z")
@@ -185,6 +192,9 @@ class SafeHTML(HTMLParser):
 def validate_file(name, data):
     require(name in FIXED_FILES or ASSET_PATH.fullmatch(name), f"File not on static allowlist: {name}")
     require(len(data) <= MAX_FILE, "File exceeds size bound")
+    if name in READING_ASSETS:
+        require(hashlib.sha256(data).hexdigest() == READING_ASSETS[name], "Unexpected reading asset content")
+        return
     lowered = data.lower()
     for token in BLOCKED:
         require(token.lower().encode() not in lowered, f"Forbidden production/cloud/source-map marker in {name}")

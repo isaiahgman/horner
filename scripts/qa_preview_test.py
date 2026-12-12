@@ -163,6 +163,15 @@ class ConfigTests(unittest.TestCase):
 
 
 class ArtifactTests(unittest.TestCase):
+    def test_reading_assets_are_pinned_to_reviewed_contents(self):
+        for name in qa.READING_ASSETS:
+            data = (Path(__file__).parent.parent / "public" / name).read_bytes()
+            qa.validate_file(name, data)
+            with self.subTest(name=name), self.assertRaises(qa.Refused):
+                qa.validate_file(name, data + b"changed")
+            with self.assertRaises(qa.Refused):
+                qa.validate_file("other-" + name, data)
+
     def test_valid_static_archive(self):
         self.assertEqual(read(archive()), FILES)
 

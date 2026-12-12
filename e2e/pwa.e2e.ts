@@ -112,6 +112,11 @@ test("installed shell reloads from its service worker without origin access", as
     expect(response?.status()).toBe(200);
     expect(response?.fromServiceWorker()).toBe(true);
     await expect(page.getByRole("heading", { level: 1, name: "Next Ten" })).toBeVisible();
+    await page.locator(".engraving img").evaluate((image: HTMLImageElement) => image.decode());
+    for (const style of ["normal", "italic"]) {
+      expect(await page.evaluate(async (style) =>
+        (await document.fonts.load(`${style} 20px "EB Garamond"`)).length, style)).toBeGreaterThan(0);
+    }
     await expect(page.getByRole("checkbox")).toHaveCount(10);
     await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1", checked: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Matthew 1 on ESV.org in a new tab" })).toBeVisible();
