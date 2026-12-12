@@ -16,6 +16,7 @@ test("resizing beside Books preserves the next tap in an expanded reading", asyn
   await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
   const more = page.getByRole("button", { name: "Read more from Gospels" });
   await more.click();
+  const less = page.getByRole("button", { name: "Show less from Gospels" });
   const next = page.getByRole("checkbox", { name: "Mark additional chapter read: Matthew 2" });
 
   for (const [width, height] of [
@@ -25,11 +26,26 @@ test("resizing beside Books preserves the next tap in an expanded reading", asyn
       await page.setViewportSize({ width, height });
       await expectNoHorizontalOverflow(page);
       await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
-      await expect(more).toHaveAttribute("aria-expanded", "true");
+      await expect(less).toHaveAttribute("aria-expanded", "true");
+      await expectTappable(less);
+      const layout = await page.locator(".chapter-section").first().evaluate((section) => {
+        const box = (selector: string) => section.querySelector(selector)!.getBoundingClientRect();
+        return {
+          checks: box(".check-button").left - box(".additional-check").left,
+          titles: box(".chapter-copy a").left - box(".additional-copy a").left,
+          height: box(".continue-button").height,
+        };
+      });
+      expect(layout.checks).toBe(0);
+      expect(layout.titles).toBe(0);
+      expect(layout.height).toBeGreaterThanOrEqual(44);
       await expectTappable(page.locator(".books-link"));
       await expectTappable(next);
     });
   }
+  await less.click();
+  await expect(page.locator(".continuation-panel")).toHaveCount(0);
+  await more.click();
   await next.click();
   await expect(page.getByRole("checkbox", { name: "Mark additional chapter unread: Matthew 2" })).toBeChecked();
 });
