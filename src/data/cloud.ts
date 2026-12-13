@@ -27,7 +27,7 @@ import {
   decodeCloudState,
   encodeCloudCurrent,
 } from "./cloud-codec.js";
-import { CloudDataError } from "./cloud-config.js";
+import { CloudDataError, isVerifiedGoogleAccount } from "./cloud-config.js";
 
 export { isCloudPermissionError } from "./cloud-config.js";
 
@@ -47,11 +47,22 @@ const firestore = initializeFirestore(firebaseApp, {
   localCache: memoryLocalCache(),
 });
 
+// Stop stale callbacks at the SDK boundary as well as in the UI. Firestore
+// rules independently enforce ownership using the actual token on the server.
+function requireActiveReader(userId: string): void {
+  const user = authentication.currentUser;
+  if (!user || user.uid !== userId || !isVerifiedGoogleAccount(user)) {
+    throw new Error("The signed-in reader changed during synchronization.");
+  }
+}
+
 function userDocument(userId: string) {
+  requireActiveReader(userId);
   return doc(firestore, "users", userId);
 }
 
 function legacySessionCollection(userId: string) {
+  requireActiveReader(userId);
   return collection(firestore, "users", userId, "sessions");
 }
 
@@ -67,7 +78,9 @@ export function observeCloudAccount(
 }
 
 export async function signInToCloud(): Promise<User> {
-  const result = await signInWithPopup(authentication, new GoogleAuthProvider());
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  const result = await signInWithPopup(authentication, provider);
   return result.user;
 }
 
@@ -77,6 +90,7 @@ export async function signOutOfCloud(): Promise<void> {
 
 export async function loadCloudState(userId: string): Promise<LoadedCloudState | undefined> {
   const currentSnapshot = await getDocFromServer(userDocument(userId));
+  requireActiveReader(userId);
   if (!currentSnapshot.exists()) return undefined;
   const currentValue = currentSnapshot.data();
   let needsMigration: boolean;
@@ -92,6 +106,7 @@ export async function loadCloudState(userId: string): Promise<LoadedCloudState |
   const legacySessions = usesLegacySessions
     ? (await getDocsFromServer(legacySessionCollection(userId))).docs.map((snapshot) => snapshot.data())
     : [];
+  requireActiveReader(userId);
   try {
     return {
       state: decodeCloudState(currentValue, legacySessions),
@@ -125,7 +140,9 @@ export async function createCloudStateIfAbsent(
 ): Promise<boolean> {
   const reference = userDocument(userId);
   return runTransaction(firestore, async (transaction) => {
+    requireActiveReader(userId);
     const snapshot = await transaction.get(reference);
+    requireActiveReader(userId);
     if (snapshot.exists()) return false;
     transaction.set(reference, {
       ...encodeCloudCurrent(state),

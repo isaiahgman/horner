@@ -16,6 +16,11 @@ import {
 const NOW = new Date("2026-08-03T12:00:00");
 
 describe("cloud reconciliation", () => {
+  it("preserves a chosen goal even before the first checkmark", () => {
+    const local = createInitialState(NOW, { rolloverHour: 4, dailyGoal: 2 });
+    expect(decideReconciliation(local, createInitialState(NOW))).toBe("conflict");
+  });
+
   it("keeps newer local progress made while signed out", () => {
     const remote = setCompletion(createInitialState(NOW), "gospels", true);
     const local = setCompletion(remote, "acts", true);

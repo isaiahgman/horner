@@ -8,8 +8,11 @@ import {
 } from "./lists.js";
 import {
   CURRENT_SCHEMA_VERSION,
+  DEFAULT_DAILY_GOAL,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
+  MAX_DAILY_GOAL,
   MAX_READING_HISTORY_SESSIONS,
+  plannedCount,
   readingDateFor,
   type ListRecord,
   type ReadingSession,
@@ -20,6 +23,8 @@ import {
 export const MAX_BACKUP_HISTORY_SESSIONS = MAX_READING_HISTORY_SESSIONS;
 
 const LEGACY_SCHEMA_VERSION = 1;
+const COUNT_SCHEMA_VERSION = 2;
+type BackupVersion = typeof LEGACY_SCHEMA_VERSION | typeof COUNT_SCHEMA_VERSION | typeof CURRENT_SCHEMA_VERSION;
 // Restoring a file must leave room for rollover, rebasing and future saves.
 // Reserve half the safe counter range for those mutations on the destination.
 const MAX_IMPORT_REVISION = Math.floor(Number.MAX_SAFE_INTEGER / 2);
@@ -68,13 +73,32 @@ function hasExactListKeys(value: Record<string, unknown>): boolean {
   );
 }
 
+function normalizeGoal(value: unknown, description: string): number {
+  if (value === undefined) return DEFAULT_DAILY_GOAL;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > MAX_DAILY_GOAL) {
+    throw new Error(`${description} has an invalid daily goal`);
+  }
+  return value;
+}
+
 function normalizeSession(
   value: unknown,
   description: string,
-  schemaVersion: typeof LEGACY_SCHEMA_VERSION | typeof CURRENT_SCHEMA_VERSION,
+  schemaVersion: BackupVersion,
 ): ReadingSession {
   if (!isRecord(value) || !isRealDateKey(value.readingDate)) {
     throw new Error(`${description} has an invalid reading date`);
+  }
+  if (schemaVersion !== CURRENT_SCHEMA_VERSION && (value.goal !== undefined || value.startList !== undefined)) {
+    throw new Error(`${description} has a reading plan unsupported by its schema version`);
+  }
+  const goal = normalizeGoal(value.goal, description);
+  const { startList = 0 } = value;
+  if (
+    typeof startList !== "number" || !Number.isSafeInteger(startList) ||
+    startList < 0 || startList >= LIST_IDS.length
+  ) {
+    throw new Error(`${description} has an invalid starting list`);
   }
   const completionValue =
     schemaVersion === LEGACY_SCHEMA_VERSION
@@ -116,7 +140,20 @@ function normalizeSession(
     }
   }
 
-  return { readingDate: value.readingDate, chapters, completedCounts };
+  // An earlier day (or today's already-started plan) can differ from Settings.
+  const session: ReadingSession = {
+    readingDate: value.readingDate,
+    chapters,
+    completedCounts,
+    ...(goal === DEFAULT_DAILY_GOAL ? {} : { goal }),
+    ...(startList === 0 ? {} : { startList }),
+  };
+  for (const listId of LIST_IDS) {
+    if (completedCounts[listId] > 0 && plannedCount(session, listId) === 0) {
+      throw new Error(`${description} has progress on unscheduled list ${listId}`);
+    }
+  }
+  return session;
 }
 
 function normalizeCursors(value: unknown): ListRecord<number> {
@@ -164,8 +201,11 @@ function normalizePreferredBibleUrl(value: unknown): string | undefined {
   return value;
 }
 
-function normalizeSettings(value: unknown): ReadingSettings {
+function normalizeSettings(value: unknown, schemaVersion: BackupVersion): ReadingSettings {
   if (!isRecord(value)) throw new Error("Backup settings are missing");
+  if (schemaVersion !== CURRENT_SCHEMA_VERSION && value.dailyGoal !== undefined) {
+    throw new Error("The backup has a daily goal unsupported by its schema version");
+  }
   const rolloverHour = value.rolloverHour;
   if (
     !Number.isSafeInteger(rolloverHour) ||
@@ -176,9 +216,12 @@ function normalizeSettings(value: unknown): ReadingSettings {
   }
 
   const preferredBibleUrl = normalizePreferredBibleUrl(value.preferredBibleUrl);
-  return preferredBibleUrl === undefined
-    ? { rolloverHour: Number(rolloverHour) }
-    : { rolloverHour: Number(rolloverHour), preferredBibleUrl };
+  const dailyGoal = normalizeGoal(value.dailyGoal, "The backup");
+  return {
+    rolloverHour: Number(rolloverHour),
+    ...(preferredBibleUrl === undefined ? {} : { preferredBibleUrl }),
+    ...(dailyGoal === DEFAULT_DAILY_GOAL ? {} : { dailyGoal }),
+  };
 }
 
 function normalizeRevision(value: unknown): number {
@@ -220,6 +263,7 @@ export function normalizeReadingState(value: unknown): ReadingState {
   if (
     !isRecord(value) ||
     (value.version !== LEGACY_SCHEMA_VERSION &&
+      value.version !== COUNT_SCHEMA_VERSION &&
       value.version !== CURRENT_SCHEMA_VERSION)
   ) {
     throw new Error("This backup uses an unsupported schema version");
@@ -227,7 +271,7 @@ export function normalizeReadingState(value: unknown): ReadingState {
   const schemaVersion = value.version;
 
   const revision = normalizeRevision(value.revision);
-  const settings = normalizeSettings(value.settings);
+  const settings = normalizeSettings(value.settings, schemaVersion);
   const cursors = normalizeCursors(value.cursors);
   const activeSession = normalizeSession(
     value.activeSession,

@@ -12,6 +12,7 @@ import {
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   rolloverIfNeeded,
   setCompletion,
+  setDailyGoal,
   type ListRecord,
   type ReadingSession,
   type ReadingState,
@@ -92,7 +93,7 @@ function maximumCloudState(): ReadingState {
 
   for (let day = 0; day < MAX_CLOUD_HISTORY_SESSIONS; day += 1) {
     history.push({
-      ...createSession(dateKeyAt(day), cursors),
+      ...createSession(dateKeyAt(day), cursors, 100, 9),
       completedCounts: counts,
     });
     cursors = Object.fromEntries(
@@ -129,12 +130,69 @@ describe("cloud state codec", () => {
     state = completeAdditional(state, "wisdom", 3);
 
     const encoded = encodeCloudCurrent(state);
-    expect(encoded.schemaVersion).toBe(3);
+    expect(encoded.schemaVersion).toBe(4);
     expect(encoded.activeCompletedCounts[4]).toBe(4);
     expect(encoded.history[0]?.split("|")[2]).toHaveLength(20);
     expect(decodeCloudState(encoded)).toEqual(state);
     expect(cloudStateNeedsMigration(encoded)).toBe(false);
     expect(cloudStateUsesLegacySessions(encoded)).toBe(false);
+  });
+
+  it("preserves rotating short days, extra reading and a pending goal change", () => {
+    let state = createInitialState(new Date("2026-08-03T12:00:00"), { rolloverHour: 4, dailyGoal: 3 });
+    state = setCompletion(state, "gospels", true);
+    state = completeAdditional(state, "gospels", 2);
+    state = rolloverIfNeeded(state, new Date("2026-08-04T12:00:00"));
+    state = setCompletion(state, "wisdom", true);
+    state = setDailyGoal(state, 100);
+    const encoded = encodeCloudCurrent(state);
+    expect(encoded).toMatchObject({ activeGoal: 3, activeStartList: 3, dailyGoal: 100 });
+    expect(encoded.history[0]).toMatch(/[|]3,0$/);
+    expect(decodeCloudState(encoded)).toEqual(state);
+    const next = rolloverIfNeeded(decodeCloudState(encoded), new Date("2026-08-05T12:00:00"));
+    expect(next.activeSession.goal).toBe(100);
+    expect(encodeCloudCurrent(next).history[1]).toMatch(/[|]3,3$/);
+    expect(decodeCloudState(encodeCloudCurrent(next))).toEqual(next);
+  });
+
+  it("migrates v3 without changing counts or encoding default plan fields in the domain", () => {
+    let state = setCompletion(createInitialState(new Date("2026-08-03T12:00:00")), "gospels", true);
+    state = rolloverIfNeeded(completeAdditional(state, "gospels", 2), new Date("2026-08-04T12:00:00"));
+    const old = {
+      schemaVersion: 3, revision: state.revision, cursorIndexes: [3, ...Array(9).fill(0)],
+      activeReadingDate: "2026-08-04", activeCompletedCounts: Array(10).fill(0),
+      rolloverHour: 4, preferredBibleUrl: null,
+      history: ["2026-08-03|0,0,0,0,0,0,0,0,0,0|03000000000000000000"],
+    };
+    expect(cloudStateNeedsMigration(old)).toBe(true);
+    expect(cloudStateUsesLegacySessions(old)).toBe(false);
+    const restored = decodeCloudState(old);
+    expect(restored).toStrictEqual(state);
+    expect(encodeCloudCurrent(restored)).toEqual({
+      ...old, schemaVersion: 4, activeGoal: 10, activeStartList: 0, dailyGoal: 10,
+    });
+    expect(() => decodeCloudState({ ...old, history: [old.history[0] + "|3,0"] }))
+      .toThrow(/compact session/);
+  });
+
+  it("rejects malformed plans, unsupported versions and unscheduled progress", () => {
+    const encoded = encodeCloudCurrent(createInitialState(new Date("2026-08-03T12:00:00")));
+    for (const field of ["activeGoal", "dailyGoal", "activeStartList"]) {
+      for (const value of [undefined, null, "3", 1.5, -1, field === "activeStartList" ? 10 : 101]) {
+        expect(() => decodeCloudState({ ...encoded, [field]: value })).toThrow(/invalid/);
+      }
+    }
+    expect(() => decodeCloudState({ ...encoded, activeGoal: 0 })).toThrow(/goal/);
+    expect(() => decodeCloudState({ ...encoded, dailyGoal: 0 })).toThrow(/goal/);
+    expect(() => decodeCloudState({ ...encoded, schemaVersion: 5 })).toThrow(/unsupported/);
+    expect(() => decodeCloudState({
+      ...encoded, activeGoal: 2, activeStartList: 3, activeCompletedCounts: [1, ...Array(9).fill(0)],
+    })).toThrow(/unscheduled/);
+    for (const plan of ["", "0,1", "1,10", "101,0", "1.2,0", "05,1", "10,2|3,0"]) {
+      expect(() => decodeCloudState({
+        ...encoded, history: [`2026-08-02|0,0,0,0,0,0,0,0,0,0|${"00".repeat(10)}|${plan}`],
+      })).toThrow(/invalid/);
+    }
   });
 
   it("migrates version 2 masks without reading a legacy session collection", () => {

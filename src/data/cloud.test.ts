@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Exercise the production adapter with only the Firebase SDK boundary mocked.
 // These tests must never initialize Firebase or contact a live account.
+const auth = vi.hoisted(() => ({
+  currentUser: { uid: "synthetic-reader", emailVerified: true, providerData: [{ providerId: "google.com" }] },
+}));
 const sdk = vi.hoisted(() => ({
+  signInWithPopup: vi.fn(),
+  setCustomParameters: vi.fn(),
   getDocFromServer: vi.fn(),
   getDocsFromServer: vi.fn(),
   setDoc: vi.fn(),
@@ -11,10 +16,10 @@ const sdk = vi.hoisted(() => ({
 }));
 vi.mock("firebase/app", () => ({ initializeApp: vi.fn(() => ({})) }));
 vi.mock("firebase/auth", () => ({
-  GoogleAuthProvider: vi.fn(),
-  getAuth: vi.fn(),
+  GoogleAuthProvider: class { setCustomParameters = sdk.setCustomParameters; },
+  getAuth: () => auth,
   onAuthStateChanged: vi.fn(),
-  signInWithPopup: vi.fn(),
+  signInWithPopup: sdk.signInWithPopup,
   signOut: vi.fn(),
 }));
 vi.mock("firebase/firestore", () => ({
@@ -30,7 +35,7 @@ vi.mock("firebase/firestore", () => ({
 }));
 
 import { createInitialState, rolloverIfNeeded, setCompletion } from "../domain/state.js";
-import { createCloudStateIfAbsent, loadCloudState, saveCloudState } from "./cloud.js";
+import { createCloudStateIfAbsent, loadCloudState, saveCloudState, signInToCloud } from "./cloud.js";
 import { encodeCloudCurrent, encodeCloudSession } from "./cloud-codec.js";
 import { CloudDataError } from "./cloud-config.js";
 
@@ -43,20 +48,49 @@ function snapshot(value: unknown) {
 }
 
 beforeEach(() => {
+  auth.currentUser.uid = USER_ID;
   for (const mock of Object.values(sdk)) mock.mockReset();
 });
 
 describe("cloud document operations", () => {
-  it.each([2, 3])("loads schema %i with one read and no history query or writes", async (schemaVersion) => {
+  it("asks the reader to choose an account at every explicit sign-in", async () => {
+    const user = { uid: USER_ID };
+    sdk.signInWithPopup.mockResolvedValue({ user });
+    expect(await signInToCloud()).toEqual(user);
+    expect(sdk.setCustomParameters).toHaveBeenCalledWith({ prompt: "select_account" });
+  });
+
+  it("does not send reads, creates or saves for another UID", async () => {
+    const state = createInitialState(NOW);
+    await expect(loadCloudState("other")).rejects.toThrow("reader changed");
+    await expect(saveCloudState("other", state)).rejects.toThrow("reader changed");
+    await expect(createCloudStateIfAbsent("other", state)).rejects.toThrow("reader changed");
+    expect(sdk.getDocFromServer).not.toHaveBeenCalled();
+    expect(sdk.setDoc).not.toHaveBeenCalled();
+    expect(sdk.transactionGet).not.toHaveBeenCalled();
+  });
+
+  it("abandons a creation transaction if the reader changes during its read", async () => {
+    sdk.transactionGet.mockImplementationOnce(() => {
+      auth.currentUser.uid = "other";
+      return snapshot(undefined);
+    });
+    await expect(createCloudStateIfAbsent(USER_ID, createInitialState(NOW))).rejects.toThrow("reader changed");
+    expect(sdk.transactionSet).not.toHaveBeenCalled();
+  });
+
+  it.each([2, 3, 4])("loads schema %i with one read and no history query or writes", async (schemaVersion) => {
     const state = setCompletion(createInitialState(NOW), "gospels", true);
     const current = encodeCloudCurrent(state);
-    const { activeCompletedCounts: _, ...shared } = current;
-    const document = schemaVersion === 3
-      ? current
-      : { ...shared, schemaVersion: 2, activeCompletedMask: 1 };
+    const { activeGoal, activeStartList, dailyGoal, activeCompletedCounts, ...shared } = current;
+    const document = schemaVersion === 4
+      ? { ...shared, activeCompletedCounts, activeGoal, activeStartList, dailyGoal }
+      : schemaVersion === 3
+        ? { ...shared, schemaVersion, activeCompletedCounts }
+        : { ...shared, schemaVersion, activeCompletedMask: 1 };
     sdk.getDocFromServer.mockResolvedValue(snapshot(document));
 
-    expect(await loadCloudState(USER_ID)).toEqual({ state, needsMigration: schemaVersion === 2 });
+    expect(await loadCloudState(USER_ID)).toEqual({ state, needsMigration: schemaVersion !== 4 });
     expect(sdk.getDocFromServer).toHaveBeenCalledExactlyOnceWith(USER_PATH);
     expect(sdk.getDocsFromServer).not.toHaveBeenCalled();
     expect(sdk.setDoc).not.toHaveBeenCalled();
@@ -77,7 +111,8 @@ describe("cloud document operations", () => {
       setCompletion(createInitialState(NOW), "gospels", true),
       new Date("2026-10-03T12:00:00Z"),
     );
-    const { activeCompletedCounts: _, history: __, ...shared } = encodeCloudCurrent(state);
+    const { activeCompletedCounts: _, history: __, activeGoal: _goal, activeStartList: _start,
+      dailyGoal: _daily, ...shared } = encodeCloudCurrent(state);
     sdk.getDocFromServer.mockResolvedValue(snapshot({ ...shared, schemaVersion: 1, activeCompletedMask: 0 }));
     sdk.getDocsFromServer.mockResolvedValue({
       docs: state.history.map((session) => snapshot(encodeCloudSession(session))),

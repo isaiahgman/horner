@@ -16,6 +16,7 @@ for (const hasAccount of [false, true]) {
       await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
       await page.getByRole("button", { name: "Settings", exact: true }).click();
 
+      await page.getByRole("checkbox", { name: "Use guest progress for a new account" }).check();
       const existing = hasAccount ? setCompletion(createInitialState(date), "acts", true) : null;
       await page.evaluate((state) => {
         if (state) localStorage.setItem("test-cloud", JSON.stringify(state));

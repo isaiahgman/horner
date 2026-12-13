@@ -16,7 +16,7 @@ The layers are deliberately narrow:
 | Concern | Location | Responsibility |
 | --- | --- | --- |
 | Chapter topology | `src/domain/lists.ts` | Ten ordered, independently looping sequences and Day 1 defaults |
-| State machine | `src/domain/state.ts` | Reading-date calculation, fixed core sessions, contiguous continuation counts, cursor advancement, correction, and reset |
+| State machine | `src/domain/state.ts` | Reading-date calculation, rotating daily plans, contiguous continuation counts, cursor advancement, correction, and reset |
 | Local persistence | `src/data/database.ts` | Guest- and UID-scoped Dexie/IndexedDB state used immediately and offline |
 | Cloud codec | `src/data/cloud-codec.ts` | Validated compact encoding for the atomic Firestore backup and cloud-schema migration |
 | Cloud sync | `src/data/cloud.ts` | Google sign-in, server reconciliation, and a memory-only Firestore cache |
@@ -62,6 +62,15 @@ The number of civil dates between openings is intentionally ignored. This is
 why reopening after several days creates one session rather than a chain of
 empty missed sessions. No nightly batch job is needed or desired.
 
+Each session fixes ten base chapter IDs, a goal and a zero-based starting
+list. The default goal is 10 and the permitted range is 1–100. The number
+of chapters scheduled per list is the quotient of division by ten, plus one
+for each list within the rotating remainder. Each day with any completions
+moves the start by that remainder. The stored completion count includes all
+planned and optional chapters in one contiguous sequence. This lets History
+and backup restore reconstruct every original assignment, including days
+before a change of pace.
+
 ## Local and cloud lifecycle
 
 IndexedDB is the primary interaction store: checkbox changes are saved locally
@@ -89,14 +98,12 @@ and settings controls until the profile can be opened. It does not replace an
 unreadable local copy with Day 1 or potentially older cloud progress. A genuinely
 missing local record still follows normal new-profile/cloud-recovery startup.
 
-The physical IndexedDB schema advances to version 2 without changing the store
-shape. That upgrade prevents an already-installed domain-v1 client from
-reopening the database after the current client establishes domain-v2 state.
-Legacy v3-prefix journals remain recoverable only while the durable record is
-absent or still domain v1; once IndexedDB contains current-domain data, those
-legacy journal values are ignored and compare-and-swap cleared regardless of
-revision. This one-way barrier prevents a stale tab from erasing additional
-chapter counts during the rollout.
+IndexedDB version 3 copies every key to `appStateV3` in one upgrade
+transaction. Old keys become unsupported-version markers in `appState`.
+This isolates writes from old Dexie clients even if they reopen the database.
+Journal v5 carries domain v3. Journal v4 can recover domain v2 or earlier
+and v3 can recover domain v1. An older journal cannot overwrite a durable
+newer schema. An unreadable database defers legacy replay until retry.
 
 The pre-profile `primary` IndexedDB record and version 2 journal are not treated
 as guest data. The original reader's verified account can claim an unchanged
@@ -111,21 +118,22 @@ Cloud data is scoped below the authenticated user:
 /users/{uid}
 ```
 
-The version 3 user document contains a monotonic revision, current cursors,
-active-session completion counts, settings, and up to 10,000 compact history
-entries. Domain/backup schema 2 represents each list with one bounded count
-that includes its fixed core chapter; cloud history encodes those counts in a
-constant-width compact form. Domain schema 1 and cloud schemas 1 and 2 remain
-readable for automatic migration, with their booleans or masks mapped to counts
-of zero or one.
+The version 4 user document contains a monotonic revision, current cursors,
+active-session counts, settings, `dailyGoal`, `activeGoal`, `activeStartList`
+and up to 10,000 history entries. Cloud history keeps the fixed-width base-36
+counts and adds a `|goal,start` suffix for non-default plans. Domain and backup
+version 3 read versions 1 and 2. Cloud versions 1–3 migrate to 4 with the
+original ten-chapter goal and no rotation. Older masks map to binary counts.
 Keeping the complete recovery state in one document makes every cloud update
 atomic; there is no delete-then-rebuild window. Version 1 session subdocuments
 remain read-only during automatic migration. Firestore rules require a verified
 Google sign-in whose authenticated UID matches the path, validate the document
 shape, reject deletes, and reject stale current-schema writes. Transitional
-rules permit schema 2 clients until migration but forbid a version 3 document
-from being downgraded, so an older installed client cannot erase additional
-reading. One reader cannot list, read, update, or delete another reader's
+rules permit versions 2 and 3 until migration and reject downgrades. A
+same-revision encoding upgrade from version 3 must preserve the entire history,
+counts, settings and cursors, with the default goal. The rules bound numeric
+fields and validate the compact row grammar. Client decoders also verify
+calendar dates, ranges and timeline continuity. One reader cannot list, read, update, or delete another reader's
 document.
 
 Firestore is initialized with a memory-only cache. The UID-scoped application
@@ -134,8 +142,11 @@ cannot linger in a separate persistent Firestore cache after account sign-out.
 
 Synchronization follows these rules:
 
-- If an explicit first sign-in finds no local account or remote state, adopt the
-  guest state and upload it. A UID-scoped pending-adoption record preserves
+- Google sign-in requests the account chooser. New readers can select their
+  plan on the welcome screen. From Settings, the default for a new account
+  is a fresh ten-chapter plan. Transferring the browser's guest profile needs
+  separate opt-in bound to the actual UID returned by the initiating popup.
+  A UID-scoped pending record preserves
   that intent across an outage or reload. The first cloud write is a
   create-if-absent transaction, so a concurrently created remote profile wins;
   the pending record is cleared only after a committed create or after an
@@ -146,8 +157,8 @@ Synchronization follows these rules:
   pauses edits with an explicit reload action. This keeps a retained marker
   from silently suppressing later writes. A
   short-lived, token-checked localStorage intent is staged before the Google
-  popup so another open tab makes the same adoption decision; it contains no
-  reading data and expires after ten minutes.
+  popup so a second tab can defer to the initiating tab. The token expires
+  after ten minutes and carries neither reading data nor permission to copy it.
 - Compare stored copies before applying a reading-day rollover. If only one
   copy has the greater revision, keep that copy. If equally revised copies
   differ, ask which one to keep and rebase the selected device copy.
@@ -189,6 +200,27 @@ stale restoration and catch the common two-copy conflict at reconciliation.
 They are not a general collaborative merge algorithm: avoid editing the same
 account on multiple offline devices at the same time. If that becomes a real
 requirement, introduce operation-level merging and dedicated concurrency tests.
+
+## Firebase review and verification
+
+- [Google sign-in](https://firebase.google.com/docs/auth/web/google-signin)
+  and [Auth persistence](https://firebase.google.com/docs/auth/web/auth-state-persistence)
+  inform the account chooser and shared-device guidance. Firebase Auth may
+  keep a session across tabs and restarts. Sign out on shared devices and
+  use separate browser profiles. Anyone with browser storage access can inspect
+  local guest and UID records. Clearing those records can lose unsynced changes.
+- [UID-based rules](https://firebase.google.com/docs/rules/rules-and-auth)
+  and [transactions](https://firebase.google.com/docs/firestore/manage-data/transactions)
+  protect per-reader documents and creation. The Firebase project administrator
+  should separately review OAuth domains and providers, IAM, service accounts,
+  API key restrictions, and App Check metrics before considering enforcement.
+  The emulator cannot establish live console configuration or account counts.
+- [Emulator tests](https://firebase.google.com/docs/firestore/security/test-rules-emulator)
+  run via `npm run test:rules` against a demo project. They cover cross-UID
+  access, malformed plans, stale writes and migrations. Browser tests use
+  synthetic accounts for account switches and late writes. The largest
+  fixture includes 10,000 days and stays below the
+  [document size limit](https://firebase.google.com/docs/firestore/quotas).
 
 ## Free-tier and security boundaries
 

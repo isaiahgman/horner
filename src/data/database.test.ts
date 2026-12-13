@@ -8,18 +8,24 @@ import {
   rebaseReadingState,
   resetReadingState,
   setCompletion,
+  setDailyGoal,
 } from "../domain/state.js";
 import type { ReadingSession, ReadingState } from "../domain/state.js";
 
 const dexieMock = vi.hoisted(() => ({
   records: new Map<string, { id: string; state: unknown }>(),
   failNextPut: false,
+  failNextRead: false,
   versions: [] as number[],
 }));
 
 vi.mock("dexie", () => {
   const table = {
     async get(id: string) {
+      if (dexieMock.failNextRead) {
+        dexieMock.failNextRead = false;
+        throw new Error("simulated read failure");
+      }
       const record = dexieMock.records.get(id);
       return record === undefined ? undefined : structuredClone(record);
     },
@@ -37,13 +43,15 @@ vi.mock("dexie", () => {
   };
 
   class MockDexie {
-    appState: typeof table | undefined;
+    appStateV3: typeof table | undefined;
+    on = vi.fn();
 
     version(version: number) {
       dexieMock.versions.push(version);
       return {
         stores: (_schema: Record<string, string>) => {
-          this.appState = table;
+          if (_schema.appStateV3) this.appStateV3 = table;
+          return { upgrade: vi.fn() };
         },
       };
     }
@@ -88,8 +96,9 @@ import {
 const EXPLICIT_SIGN_IN_INTENT_KEY = "horner-next-ten-explicit-sign-in-v1";
 const LEGACY_PENDING_STATE_KEY = "horner-next-ten-pending-v2";
 const PREVIOUS_GUEST_PENDING_STATE_KEY = "horner-next-ten-pending-v3:guest";
-const GUEST_PENDING_STATE_KEY = "horner-next-ten-pending-v4:guest";
-const USER_PENDING_STATE_KEY = "horner-next-ten-pending-v4:uid:firebase-user_1";
+const COUNT_GUEST_PENDING_STATE_KEY = "horner-next-ten-pending-v4:guest";
+const GUEST_PENDING_STATE_KEY = "horner-next-ten-pending-v5:guest";
+const USER_PENDING_STATE_KEY = "horner-next-ten-pending-v5:uid:firebase-user_1";
 
 class MemoryStorage implements Storage {
   readonly values = new Map<string, string>();
@@ -154,6 +163,19 @@ function previousJournalValue(state: ReadingState): string {
   });
 }
 
+function countJournalValue(state: ReadingState): string {
+  return JSON.stringify({
+    schemaVersion: 3,
+    revision: state.revision,
+    cursorIndexes: LIST_IDS.map((listId) => state.cursors[listId]),
+    activeReadingDate: state.activeSession.readingDate,
+    activeCompletedCounts: LIST_IDS.map((listId) => state.activeSession.completedCounts[listId]),
+    rolloverHour: state.settings.rolloverHour,
+    preferredBibleUrl: state.settings.preferredBibleUrl ?? null,
+    history: [],
+  });
+}
+
 function domainVersion1State(state: ReadingState): unknown {
   const legacySession = (session: ReadingSession) => ({
     readingDate: session.readingDate,
@@ -174,6 +196,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   dexieMock.records.clear();
   dexieMock.failNextPut = false;
+  dexieMock.failNextRead = false;
   localStorage.clear();
   tokenSeed = 0;
   vi.stubGlobal("window", {
@@ -260,8 +283,8 @@ describe("cross-tab explicit sign-in intent", () => {
 });
 
 describe("reading-state scopes", () => {
-  it("opens physical IndexedDB version 2 as a mixed-client write barrier", () => {
-    expect(dexieMock.versions).toEqual([1, 2]);
+  it("declares a third IndexedDB version for isolated plan storage", () => {
+    expect(dexieMock.versions).toEqual([1, 2, 3]);
   });
 
   it("constructs user scopes and rejects empty, control, and path-like UIDs", async () => {
@@ -346,6 +369,62 @@ describe("reading-state scopes", () => {
     expect(localStorage.getItem(GUEST_PENDING_STATE_KEY)).toBeNull();
   });
 
+  it("recovers per-account plans without adopting another UID's journal or guest progress", async () => {
+    const firstScope = userReadingStateScope("firebase-user_1");
+    const secondScope = userReadingStateScope("firebase-user_2");
+    const first = setDailyGoal(stateAt(0), 2);
+    const second = setDailyGoal(stateAt(0), 15);
+    const guest = stateAt(1);
+    await saveReadingState(GUEST_READING_STATE_SCOPE, guest);
+    dexieMock.failNextPut = true;
+    await expect(saveReadingState(firstScope, first)).rejects.toThrow(/IndexedDB failure/);
+    const pending = localStorage.getItem(USER_PENDING_STATE_KEY);
+    expect(pending).not.toBeNull();
+
+    expect(await loadReadingState(secondScope)).toBeUndefined();
+    await saveReadingState(secondScope, second);
+    expect(localStorage.getItem(USER_PENDING_STATE_KEY)).toEqual(pending);
+    expect(await loadReadingState(firstScope)).toEqual(first);
+    expect(localStorage.getItem(USER_PENDING_STATE_KEY)).toBeNull();
+    expect(await loadReadingState(secondScope)).toEqual(second);
+    expect(await loadReadingState(GUEST_READING_STATE_SCOPE)).toEqual(guest);
+  });
+
+  it("recovers a v4 journal over domain v2 but ignores higher-revision masks", async () => {
+    const original = stateAt(1);
+    const pending = completeNextAdditionalChapter(original, "gospels");
+    dexieMock.records.set("guest", { id: "guest", state: { ...original, version: 2 } });
+    localStorage.setItem(COUNT_GUEST_PENDING_STATE_KEY, countJournalValue(pending));
+    localStorage.setItem(PREVIOUS_GUEST_PENDING_STATE_KEY, previousJournalValue(stateAt(3)));
+
+    expect(await loadReadingState(GUEST_READING_STATE_SCOPE)).toEqual(pending);
+    expect(dexieMock.records.get("guest")?.state).toEqual(pending);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("does not let an old tab's v4 journal replace a durable custom plan", async () => {
+    const original = setDailyGoal(stateAt(0), 15);
+    await saveReadingState(GUEST_READING_STATE_SCOPE, original);
+    localStorage.setItem(COUNT_GUEST_PENDING_STATE_KEY, countJournalValue(stateAt(3)));
+    dexieMock.failNextRead = true;
+    await expect(loadReadingState(GUEST_READING_STATE_SCOPE)).rejects.toThrow(/read failure/);
+    expect(localStorage.getItem(COUNT_GUEST_PENDING_STATE_KEY)).not.toBeNull();
+
+    expect(await loadReadingState(GUEST_READING_STATE_SCOPE)).toEqual(original);
+    expect(dexieMock.records.get("guest")?.state).toEqual(original);
+    expect(localStorage.getItem(COUNT_GUEST_PENDING_STATE_KEY)).toBeNull();
+  });
+
+  it("leaves a newer, unsupported profile and its recovery journal untouched", async () => {
+    const future = { ...stateAt(1), version: 4 };
+    dexieMock.records.set("guest", { id: "guest", state: future });
+    const journal = JSON.stringify(encodeCloudCurrent(stateAt(2)));
+    localStorage.setItem(GUEST_PENDING_STATE_KEY, journal);
+    await expect(loadReadingState(GUEST_READING_STATE_SCOPE)).rejects.toThrow(/version/);
+    expect(dexieMock.records.get("guest")?.state).toEqual(future);
+    expect(localStorage.getItem(GUEST_PENDING_STATE_KEY)).toEqual(journal);
+  });
+
   it("recovers the previous v3 journal namespace and writes through to IndexedDB", async () => {
     const pending = stateAt(2);
     localStorage.setItem(
@@ -396,7 +475,7 @@ describe("reading-state scopes", () => {
     expect(localStorage.getItem(PREVIOUS_GUEST_PENDING_STATE_KEY)).toBeNull();
   });
 
-  it("keeps v4 journal authority over current IndexedDB at an equal revision", async () => {
+  it("keeps v5 journal authority over current IndexedDB at an equal revision", async () => {
     const initial = createInitialState(new Date("2026-08-03T12:00:00"));
     const stored = setCompletion(initial, "gospels", true);
     const pending = setCompletion(initial, "acts", true);
@@ -465,7 +544,7 @@ describe("reading-state scopes", () => {
     expect(localStorage.getItem(GUEST_PENDING_STATE_KEY)).toBeNull();
   });
 
-  it("retains a v4 journal when domain migration write-through fails", async () => {
+  it("retains a v5 journal when domain migration write-through fails", async () => {
     const current = stateAt(1);
     dexieMock.records.set("guest", {
       id: "guest",

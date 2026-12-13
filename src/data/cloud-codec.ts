@@ -6,6 +6,8 @@ import {
 } from "../domain/lists.js";
 import {
   CURRENT_SCHEMA_VERSION,
+  DEFAULT_DAILY_GOAL,
+  MAX_DAILY_GOAL,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   MAX_READING_HISTORY_SESSIONS,
   type ListRecord,
@@ -16,8 +18,9 @@ import {
 import { normalizeReadingState } from "../domain/backup.js";
 
 const LEGACY_CLOUD_SCHEMA_VERSION = 1;
-const PREVIOUS_CLOUD_SCHEMA_VERSION = 2;
-export const CLOUD_SCHEMA_VERSION = 3;
+const MASK_CLOUD_SCHEMA_VERSION = 2;
+const COUNTS_CLOUD_SCHEMA_VERSION = 3;
+export const CLOUD_SCHEMA_VERSION = 4;
 export const MAX_CLOUD_HISTORY_SESSIONS = MAX_READING_HISTORY_SESSIONS;
 export const MAX_ENCODED_CLOUD_BYTES = 850_000;
 
@@ -31,6 +34,9 @@ export interface CloudCurrentDocument {
   readonly cursorIndexes: readonly number[];
   readonly activeReadingDate: string;
   readonly activeCompletedCounts: readonly number[];
+  readonly activeGoal: number;
+  readonly activeStartList: number;
+  readonly dailyGoal: number;
   readonly rolloverHour: number;
   readonly preferredBibleUrl: string | null;
   readonly history: readonly string[];
@@ -101,6 +107,20 @@ function validateCursorIndexes(value: unknown): number[] {
     }
     return Number(cursor);
   });
+}
+
+function validateGoal(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_DAILY_GOAL) {
+    throw new Error("Cloud data has an invalid daily goal");
+  }
+  return value;
+}
+
+function validateStartList(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value >= LIST_IDS.length) {
+    throw new Error("Cloud data has an invalid starting list");
+  }
+  return value;
 }
 
 function validateMask(value: unknown): number {
@@ -220,7 +240,11 @@ function legacySessionFromCloud(value: unknown): ReadingSession {
 }
 
 function encodeCompactSession(session: ReadingSession): string {
-  return `${session.readingDate}|${sessionCursorIndexes(session).join(",")}|${encodeCompletedCounts(session)}`;
+  const goal = validateGoal(session.goal ?? DEFAULT_DAILY_GOAL);
+  const start = validateStartList(session.startList ?? 0);
+  // Preserve every v3 row verbatim when upgrading at the same revision.
+  const plan = goal === DEFAULT_DAILY_GOAL && start === 0 ? "" : `|${goal},${start}`;
+  return `${session.readingDate}|${sessionCursorIndexes(session).join(",")}|${encodeCompletedCounts(session)}${plan}`;
 }
 
 function decodeLegacyCompactSession(value: unknown): ReadingSession {
@@ -242,22 +266,30 @@ function decodeLegacyCompactSession(value: unknown): ReadingSession {
   );
 }
 
-function decodeCompactSession(value: unknown): ReadingSession {
+function decodeCompactSession(value: unknown, flexible: boolean): ReadingSession {
   if (typeof value !== "string") {
     throw new Error("Cloud history contains an invalid compact session");
   }
   const parts = value.split("|");
   if (
-    parts.length !== 3 ||
+    (parts.length !== 3 && !(flexible && parts.length === 4)) ||
     !/^\d+(,\d+){9}$/.test(parts[1] ?? "")
   ) {
     throw new Error("Cloud history contains an invalid compact session");
   }
-  return currentSessionFromParts(
+  const session = currentSessionFromParts(
     parts[0],
     parts[1]!.split(",").map(Number),
     parts[2],
   );
+  if (parts.length === 3) return session;
+  const plan = /^([1-9]\d{0,2}),(\d)$/.exec(parts[3]!);
+  if (!plan) throw new Error("Cloud history contains an invalid reading plan");
+  return {
+    ...session,
+    goal: validateGoal(Number(plan[1])),
+    startList: validateStartList(Number(plan[2])),
+  };
 }
 
 export function encodeCloudCurrent(state: ReadingState): CloudCurrentDocument {
@@ -272,6 +304,9 @@ export function encodeCloudCurrent(state: ReadingState): CloudCurrentDocument {
     activeCompletedCounts: validateCompletedCounts(
       sessionCompletedCounts(state.activeSession),
     ),
+    activeGoal: validateGoal(state.activeSession.goal ?? DEFAULT_DAILY_GOAL),
+    activeStartList: validateStartList(state.activeSession.startList ?? 0),
+    dailyGoal: validateGoal(state.settings.dailyGoal ?? DEFAULT_DAILY_GOAL),
     rolloverHour: state.settings.rolloverHour,
     preferredBibleUrl: state.settings.preferredBibleUrl ?? null,
     history: state.history.map(encodeCompactSession),
@@ -299,21 +334,25 @@ export function decodeCloudState(
     throw new Error("Cloud state uses an unsupported schema");
   }
   const legacy = currentValue.schemaVersion === LEGACY_CLOUD_SCHEMA_VERSION;
-  const previous = currentValue.schemaVersion === PREVIOUS_CLOUD_SCHEMA_VERSION;
+  const maskFormat = currentValue.schemaVersion === MASK_CLOUD_SCHEMA_VERSION;
+  const countsFormat = currentValue.schemaVersion === COUNTS_CLOUD_SCHEMA_VERSION;
   const current = currentValue.schemaVersion === CLOUD_SCHEMA_VERSION;
-  if (!legacy && !previous && !current) {
+  if (!legacy && !maskFormat && !countsFormat && !current) {
     throw new Error("Cloud state uses an unsupported schema");
   }
   if (!isDateKey(currentValue.activeReadingDate)) {
     throw new Error("Cloud state has an invalid active reading date");
   }
   const indexes = validateCursorIndexes(currentValue.cursorIndexes);
-  const legacyCompletedCounts = current
+  const legacyCompletedCounts = current || countsFormat
     ? undefined
     : completedCountsFromMask(validateMask(currentValue.activeCompletedMask));
-  const activeCompletedCounts = current
+  const activeCompletedCounts = current || countsFormat
     ? validateCompletedCounts(currentValue.activeCompletedCounts)
     : LIST_IDS.map((listId) => legacyCompletedCounts![listId]);
+  const goal = current ? validateGoal(currentValue.activeGoal) : DEFAULT_DAILY_GOAL;
+  const startList = current ? validateStartList(currentValue.activeStartList) : 0;
+  const dailyGoal = current ? validateGoal(currentValue.dailyGoal) : DEFAULT_DAILY_GOAL;
   const revision = validateRevision(currentValue.revision, legacy);
   const rolloverHour = currentValue.rolloverHour;
   if (!Number.isInteger(rolloverHour) || Number(rolloverHour) < 0 || Number(rolloverHour) > 23) {
@@ -328,6 +367,9 @@ export function decodeCloudState(
 
   let history: ReadingSession[];
   if (legacy) {
+    if (legacySessionValues.length > MAX_CLOUD_HISTORY_SESSIONS) {
+      throw new Error("Cloud history is too large");
+    }
     history = legacySessionValues.map(legacySessionFromCloud);
     history.sort((a, b) => a.readingDate.localeCompare(b.readingDate));
   } else {
@@ -338,7 +380,7 @@ export function decodeCloudState(
       throw new Error("Cloud history is too large");
     }
     history = currentValue.history.map(
-      current ? decodeCompactSession : decodeLegacyCompactSession,
+      maskFormat ? decodeLegacyCompactSession : (entry) => decodeCompactSession(entry, current),
     );
   }
 
@@ -359,16 +401,19 @@ export function decodeCloudState(
         LIST_IDS.map((listId, index) => [listId, chapterAt(listId, indexes[index]!).id]),
       ) as ListRecord<ReturnType<typeof chapterAt>["id"]>,
       completedCounts: completedCountsRecord(activeCompletedCounts),
+      goal,
+      startList,
     },
     history,
-    settings,
+    settings: { ...settings, dailyGoal },
   });
 }
 
 export function cloudStateNeedsMigration(value: unknown): boolean {
   return isRecord(value) && (
     value.schemaVersion === LEGACY_CLOUD_SCHEMA_VERSION ||
-    value.schemaVersion === PREVIOUS_CLOUD_SCHEMA_VERSION
+    value.schemaVersion === MASK_CLOUD_SCHEMA_VERSION ||
+    value.schemaVersion === COUNTS_CLOUD_SCHEMA_VERSION
   );
 }
 

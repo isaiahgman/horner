@@ -287,6 +287,24 @@ main {
   gap: 4px;
 }
 
+.progress-track.continuous {
+  width: 0;
+  height: 4px;
+  border-radius: 5px;
+  background: var(--line-strong);
+}
+
+.guest-transfer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.guest-transfer input { flex: none; margin: 0; width: 18px; height: 18px; accent-color: var(--ink); }
+
 .progress-track span {
   flex: 1;
   height: 4px;

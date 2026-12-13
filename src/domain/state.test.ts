@@ -16,14 +16,21 @@ import {
   coreCompleted,
   createInitialState,
   createSession,
+  dailyGoal,
+  extraCount,
+  MAX_DAILY_GOAL,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   MAX_READING_HISTORY_SESSIONS,
   nextAdditionalChapters,
+  plannedCompletedCount,
+  plannedCount,
+  plannedLists,
   readingDateFor,
   rebaseReadingState,
   resetReadingState,
   rolloverIfNeeded,
   setCompletion,
+  setDailyGoal,
   setPreviousSessionCompletedCount,
   setPreviousSessionCompletion,
   setReadingSettings,
@@ -69,10 +76,146 @@ describe("reading-day calculation", () => {
   });
 });
 
+describe("daily chapter plans", () => {
+  const day = (date: number) => new Date(2026, 7, date, 12);
+  const start = (goal: number) => createInitialState(day(1), { rolloverHour: 4, dailyGoal: goal });
+
+  it("keeps the default ten implicit and rejects invalid goals or rotations", () => {
+    const state = start(10);
+    expect(state).toEqual(createInitialState(day(1)));
+    expect(state.settings).toEqual({ rolloverHour: 4 });
+    expect(state.activeSession).not.toHaveProperty("goal");
+    expect(state.activeSession).not.toHaveProperty("startList");
+    expect(dailyGoal(state.activeSession)).toBe(10);
+    expect(setDailyGoal(state, 10)).toBe(state);
+    for (const bad of [-1, 0, 0.5, 101, NaN, Infinity]) {
+      expect(() => start(bad)).toThrow(RangeError);
+      expect(() => setDailyGoal(state, bad)).toThrow(RangeError);
+    }
+    for (const bad of [-1, 0.5, 10]) {
+      expect(() => createSession("2026-08-01", state.cursors, 2, bad)).toThrow(RangeError);
+    }
+  });
+
+  it.each([1, 2, 3])("cycles a goal of %i through all lists in order, including wraparound", (goal) => {
+    let state = start(goal);
+    const sequence: ListId[] = [];
+    for (let d = 1; d <= 10; d++) {
+      const planned = plannedLists(state.activeSession);
+      expect(planned).toHaveLength(goal);
+      for (const id of planned) state = setCompletion(state, id, true);
+      sequence.push(...planned);
+      expect(plannedCompletedCount(state.activeSession)).toBe(goal);
+      state = rolloverIfNeeded(state, day(d + 1));
+    }
+    expect(sequence).toEqual(Array(goal).fill(LIST_IDS).flat());
+    expect(state.activeSession.startList).toBeUndefined();
+    expect(Object.values(state.cursors)).toEqual(Array(10).fill(goal));
+  });
+
+  it("rotates once on a partial day, leaves unread cursors alone and holds the plan on empty days", () => {
+    const initial = start(3);
+    expect(() => setCompletion(initial, "acts", true)).toThrow(/outside/);
+    const partial = completeNextAdditionalChapter(setCompletion(initial, "pentateuch", true), "pentateuch");
+    expect(plannedCompletedCount(partial.activeSession)).toBe(1);
+    const next = rolloverIfNeeded(partial, day(8));
+    expect(next.history).toEqual([partial.activeSession]);
+    expect(next.cursors).toEqual({ ...initial.cursors, pentateuch: 2 });
+    expect(plannedLists(next.activeSession)).toEqual(LIST_IDS.slice(3, 6));
+    expect(() => setPreviousSessionCompletion(next, "acts", true)).toThrow(/outside/);
+    const skipped = rolloverIfNeeded(next, day(17));
+    expect(skipped.cursors).toEqual(next.cursors);
+    expect(plannedLists(skipped.activeSession)).toEqual(plannedLists(next.activeSession));
+    expect(skipped.history).toHaveLength(2);
+  });
+
+  it("rotates the remainder of 15 without moving rows or counting extra reading toward other lists", () => {
+    let state = start(15);
+    for (const id of LIST_IDS) state = setCompletion(state, id, true);
+    state = completeNextAdditionalChapter(state, "gospels");
+    state = completeNextAdditionalChapter(state, "gospels");
+    expect(completedCount(state.activeSession)).toBe(10);
+    expect(totalCompletedCount(state.activeSession)).toBe(12);
+    expect(plannedCompletedCount(state.activeSession)).toBe(11);
+    expect(extraCount(state.activeSession)).toBe(1);
+    expect(extraCount(state.activeSession, "gospels")).toBe(1);
+    expect(extraCount(state.activeSession, "pentateuch")).toBe(0);
+    const next = rolloverIfNeeded(state, day(2));
+    expect(plannedLists(next.activeSession)).toEqual(LIST_IDS);
+    expect(next.activeSession.chapters.gospels).toBe("matthew:4");
+    expect(LIST_IDS.map((id) => plannedCount(state.activeSession, id)))
+      .toEqual([2, 2, 2, 2, 2, 1, 1, 1, 1, 1]);
+    expect(LIST_IDS.map((id) => plannedCount(next.activeSession, id)))
+      .toEqual([1, 1, 1, 1, 1, 2, 2, 2, 2, 2]);
+  });
+
+  it.each([10, 20, 100])("can complete a goal of %i over full rounds", (goal) => {
+    let state = start(goal);
+    for (const id of LIST_IDS) {
+      expect(plannedCount(state.activeSession, id)).toBe(goal / 10);
+      state = setCompletion(state, id, true);
+      for (let offset = 1; offset < goal / 10; offset++) {
+        state = completeNextAdditionalChapter(state, id);
+      }
+    }
+    expect(plannedCompletedCount(state.activeSession)).toBe(goal);
+    expect(rolloverIfNeeded(state, day(2)).activeSession.startList).toBeUndefined();
+  });
+
+  it("assigns the exact requested total for every allowed goal and rotation", () => {
+    const { cursors } = start(10);
+    for (let goal = 1; goal <= MAX_DAILY_GOAL; goal++) {
+      for (let index = 0; index < LIST_IDS.length; index++) {
+        const session = createSession("2026-08-01", cursors, goal, index);
+        const quotas = LIST_IDS.map((id) => plannedCount(session, id));
+        expect(quotas.reduce((sum, count) => sum + count, 0)).toBe(goal);
+        expect(Math.max(...quotas) - Math.min(...quotas)).toBeLessThanOrEqual(1);
+        expect(plannedLists(session).every((id) => plannedCount(session, id) > 0)).toBe(true);
+      }
+    }
+  });
+
+  it("changes an untouched plan immediately but defers a new goal after progress", () => {
+    const rotated = rolloverIfNeeded(setCompletion(start(2), "gospels", true), day(2));
+    expect(setDailyGoal(rotated, 2)).toBe(rotated);
+    const movedHour = setReadingSettings(rotated, { ...rotated.settings, rolloverHour: 7 });
+    expect(movedHour.activeSession).toBe(rotated.activeSession);
+    expect(plannedLists(movedHour.activeSession)).toEqual(LIST_IDS.slice(2, 4));
+    const changed = setDailyGoal(rotated, 3);
+    expect(plannedLists(changed.activeSession)).toEqual(LIST_IDS.slice(0, 3));
+    expect(changed.activeSession.chapters.gospels).toBe("matthew:2");
+    expect(changed.revision).toBe(rotated.revision + 1);
+    const reading = setCompletion(changed, "romansToHebrews", true);
+    const pending = setDailyGoal(reading, 1);
+    expect(pending.activeSession).toBe(reading.activeSession);
+    expect(pending.settings.dailyGoal).toBe(1);
+    const next = rolloverIfNeeded(pending, day(3));
+    expect(plannedLists(next.activeSession)).toEqual(["gospels"]);
+    expect(next.history.at(-1)?.goal).toBe(3);
+    expect(next.activeSession.chapters.romansToHebrews).toBe("romans:2");
+    expect(setDailyGoal(next, 10).settings).toEqual({ rolloverHour: 4 });
+    const reset = resetReadingState(pending, day(5));
+    expect(reset.activeSession).toEqual(createInitialState(day(5), pending.settings).activeSession);
+    expect(reset.history).toEqual([]);
+  });
+
+  it("keeps today's original plan through undo and restores the default goal on rollover", () => {
+    const reading = setCompletion(start(2), "gospels", true);
+    const pending = setDailyGoal(reading, 10);
+    expect(pending.settings).not.toHaveProperty("dailyGoal");
+    const undone = setCompletion(pending, "gospels", false);
+    expect(dailyGoal(undone.activeSession)).toBe(2);
+    const next = rolloverIfNeeded(undone, day(2));
+    expect(dailyGoal(next.activeSession)).toBe(10);
+    expect(next.cursors).toEqual(reading.cursors);
+    expect(next.history[0]?.goal).toBe(2);
+  });
+});
+
 describe("reading state machine", () => {
   it("creates one fixed chapter from each list", () => {
     const state = createInitialState(localDate("2026-08-03T12:00:00"));
-    expect(state.version).toBe(2);
+    expect(state.version).toBe(3);
     expect(state.revision).toBe(0);
     expect(Object.values(state.activeSession.chapters)).toHaveLength(10);
     expect(Object.values(state.activeSession.chapters)).toEqual([

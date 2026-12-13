@@ -6,13 +6,18 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   collection,
+  collectionGroup,
+  documentId,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
+  writeBatch,
 } from "firebase/firestore";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -38,7 +43,7 @@ function googleUserClaims(emailVerified = true) {
   };
 }
 
-function validDocument(revision = 1, preferredBibleUrl: string | null = null) {
+function validVersion3Document(revision = 1, preferredBibleUrl: string | null = null) {
   return {
     schemaVersion: 3,
     revision,
@@ -49,6 +54,16 @@ function validDocument(revision = 1, preferredBibleUrl: string | null = null) {
     preferredBibleUrl,
     history: [],
     updatedAt: serverTimestamp(),
+  };
+}
+
+function validDocument(revision = 1, preferredBibleUrl: string | null = null) {
+  return {
+    ...validVersion3Document(revision, preferredBibleUrl),
+    schemaVersion: 4,
+    dailyGoal: 10,
+    activeGoal: 10,
+    activeStartList: 0,
   };
 }
 
@@ -123,6 +138,27 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     await assertSucceeds(
       setDoc(doc(otherDatabase, "users", "reader-b"), validDocument()),
     );
+  });
+
+  it("denies even owner-filtered user enumeration and cross-account batch writes", async () => {
+    const a = databaseFor("reader-a");
+    const b = databaseFor("reader-b");
+    const own = doc(a, "users", "reader-a");
+    const other = doc(b, "users", "reader-b");
+    await assertSucceeds(setDoc(own, validDocument()));
+    await assertSucceeds(setDoc(other, { ...validDocument(), dailyGoal: 7 }));
+    await assertFails(getDocs(query(collection(a, "users"), where(documentId(), "==", "reader-a"))));
+    await assertFails(getDocs(collectionGroup(a, "sessions")));
+    const batch = writeBatch(a);
+    batch.set(own, validDocument(2));
+    batch.set(doc(a, "users", "reader-b"), validDocument(2));
+    await assertFails(batch.commit());
+    expect((await getDoc(own)).data()?.revision).toBe(1);
+    expect((await getDoc(other)).data()?.dailyGoal).toBe(7);
+    await assertFails(updateDoc(doc(b, "users", "reader-a"), {
+      revision: 2, dailyGoal: 100, updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(a, "users", "reader-a", "other", "item"), { value: 1 }));
   });
 
   it("denies unauthenticated, unverified, and non-Google access", async () => {
@@ -207,15 +243,20 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     await assertFails(deleteDoc(ownerDocument));
   });
 
-  it("allows a same-revision v2-to-v3 migration and rejects every downgrade", async () => {
+  it("allows a same-revision v2-to-v4 migration and rejects every downgrade", async () => {
     const ownerDatabase = databaseFor("reader-a");
     const ownerDocument = doc(ownerDatabase, "users", "reader-a");
 
     await assertSucceeds(setDoc(ownerDocument, validVersion2Document(4)));
     await assertFails(setDoc(ownerDocument, validVersion2Document(4)));
-    const previous = { ...validVersion2Document(5), activeCompletedMask: 513 };
+    const previous = {
+      ...validVersion2Document(5), activeCompletedMask: 513,
+      history: ["2026-08-05|0,0,0,0,0,0,0,0,0,0|0"],
+    };
     await assertSucceeds(setDoc(ownerDocument, previous));
     const migrated = encodeCloudCurrent(decodeCloudState(previous));
+    await assertFails(setDoc(ownerDocument, { ...validDocument(5), history: migrated.history }));
+    await assertFails(setDoc(ownerDocument, { ...migrated, history: [], updatedAt: serverTimestamp() }));
     await assertSucceeds(setDoc(ownerDocument, {
       ...migrated,
       updatedAt: serverTimestamp(),
@@ -224,7 +265,75 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     expect(restored.data()?.activeCompletedCounts).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
     await assertFails(setDoc(ownerDocument, validDocument(5)));
     await assertFails(setDoc(ownerDocument, validVersion2Document(6)));
+    await assertFails(setDoc(ownerDocument, validVersion3Document(6)));
     await assertSucceeds(setDoc(ownerDocument, validDocument(6)));
+  });
+
+  it("supports v1 recovery with a missing revision and immutable legacy history", async () => {
+    const legacy = { ...validVersion2Document(0), schemaVersion: 1 };
+    const { revision: _revision, history: _history, ...document } = legacy;
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "users", "reader-a"), document);
+    });
+    const owner = doc(databaseFor("reader-a"), "users", "reader-a");
+    await assertSucceeds(setDoc(owner, validDocument(0)));
+    await assertFails(setDoc(owner, document));
+  });
+
+  it("only permits unchanged same-revision v3 upgrades and then requires newer v4 writes", async () => {
+    const owner = doc(databaseFor("reader-a"), "users", "reader-a");
+    const previous = {
+      ...validVersion3Document(5), activeCompletedCounts: [3, ...Array(9).fill(0)],
+      history: ["2026-08-05|0,0,0,0,0,0,0,0,0,0|00000000000000000000"],
+    };
+    await assertSucceeds(setDoc(owner, validVersion2Document(4)));
+    await assertSucceeds(setDoc(owner, validVersion3Document(4)));
+    await assertFails(setDoc(owner, validVersion2Document(5)));
+    await assertSucceeds(setDoc(owner, previous));
+    const migrated = { ...encodeCloudCurrent(decodeCloudState(previous)), updatedAt: serverTimestamp() };
+    for (const change of [
+      { revision: 4 }, { activeGoal: 30 }, { dailyGoal: 3 }, { activeStartList: 2 },
+      { cursorIndexes: [1, ...Array(9).fill(0)] }, { history: [] }, { rolloverHour: 8 },
+      { activeCompletedCounts: Array(10).fill(0) }, { activeReadingDate: "2026-08-08" },
+    ]) {
+      await assertFails(setDoc(owner, { ...migrated, ...change }));
+    }
+    await assertSucceeds(setDoc(owner, migrated));
+    await assertFails(setDoc(owner, migrated));
+    await assertFails(setDoc(owner, validVersion3Document(6)));
+    await assertSucceeds(setDoc(owner, { ...migrated, revision: 6, dailyGoal: 3 }));
+  });
+
+  it("accepts wrapped plans and independently validates the active and pending goal", async () => {
+    const owner = doc(databaseFor("reader-a"), "users", "reader-a");
+    const short = {
+      ...validDocument(), dailyGoal: 100, activeGoal: 2, activeStartList: 9,
+      activeCompletedCounts: [2, ...Array(8).fill(0), 1],
+    };
+    await assertSucceeds(setDoc(owner, short));
+    for (const change of [
+      { activeGoal: 0 }, { activeGoal: 101 }, { activeGoal: 3.5 },
+      { dailyGoal: -1 }, { dailyGoal: 101 }, { dailyGoal: "10" }, { dailyGoal: null },
+      { activeStartList: -1 }, { activeStartList: 10 }, { activeStartList: 1.5 },
+      { activeCompletedCounts: [1, 1, ...Array(8).fill(0)] },
+      { activeReadingDate: "2026-13-01" }, { schemaVersion: 5 }, { owner: "reader-b" },
+    ]) {
+      await assertFails(setDoc(owner, { ...short, revision: 2, ...change }));
+    }
+    const { dailyGoal: _dailyGoal, ...missing } = short;
+    await assertFails(setDoc(owner, { ...missing, revision: 2 }));
+    await assertSucceeds(setDoc(owner, { ...short, revision: 2, activeGoal: 100, dailyGoal: 1 }));
+  });
+
+  it("checks compact history shape even for interior rows", async () => {
+    const owner = doc(databaseFor("reader-a"), "users", "reader-a");
+    const row = "2026-08-02|0,0,0,0,0,0,0,0,0,0|00000000000000000000";
+    const history = [row, row.replace("08-02", "08-03") + "|3,9", row.replace("08-02", "08-04")];
+    await assertSucceeds(setDoc(owner, { ...validDocument(), history }));
+    for (const bad of [null, {}, 1, "invalid", row + "|101,0", row + "|3,10", row + ";" + row,
+      row.replace("00000000000000000000", "sg000000000000000000")]) {
+      await assertFails(setDoc(owner, { ...validDocument(2), history: [history[0], bad, history[2]] }));
+    }
   });
 
   it("round-trips a full history at the last valid cursor of every list", async () => {
@@ -233,7 +342,7 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     // Empty sessions keep each cursor at its widest valid value.
     const history = Array.from({ length: MAX_CLOUD_HISTORY_SESSIONS }, (_, day) => {
       const date = new Date(Date.UTC(1990, 0, 1 + day)).toISOString().slice(0, 10);
-      return `${date}|${cursorIndexes.join(",")}|${"00".repeat(LIST_IDS.length)}`;
+      return `${date}|${cursorIndexes.join(",")}|${"00".repeat(LIST_IDS.length)}|100,9`;
     });
     const state = decodeCloudState({
       ...validDocument(),
@@ -263,7 +372,7 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     await assertSucceeds(updateDoc(ownerDocument, { revision: 2, updatedAt: serverTimestamp() }));
   });
 
-  it("allows only ten bounded integer completed counts in version 3", async () => {
+  it("allows only ten bounded integer completed counts in version 4", async () => {
     const ownerDatabase = databaseFor("reader-a");
     const ownerDocument = doc(ownerDatabase, "users", "reader-a");
 
@@ -289,7 +398,7 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     }
   });
 
-  it("rejects oversized history and unknown version 3 fields", async () => {
+  it("rejects oversized history and unknown version 4 fields", async () => {
     const ownerDatabase = databaseFor("reader-a");
     const ownerDocument = doc(ownerDatabase, "users", "reader-a");
 

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { additionalCompletedCount, completedCount, type ReadingSession } from "./domain/state.js";
+import { dailyGoal, extraCount, plannedCompletedCount, type ReadingSession } from "./domain/state.js";
 
 const HISTORY_BATCH = 30;
 const wideQuery = "(min-width: 600px)";
@@ -7,9 +7,12 @@ const shortDate = new Intl.DateTimeFormat(undefined, {
   weekday: "short", month: "short", day: "numeric", year: "numeric",
 });
 
-function Count({ session, compact = false }: { session: ReadingSession; compact?: boolean }) {
-  const extra = additionalCompletedCount(session);
-  return <small>{completedCount(session)} of 10{!compact && " completed"}{extra > 0 ? ` · +${extra} more` : ""}</small>;
+function readingProgress(session: ReadingSession, compact = false) {
+  const count = plannedCompletedCount(session);
+  const goal = dailyGoal(session);
+  const extra = extraCount(session);
+  const label = `${count} of ${goal}${compact ? "" : " completed"}${extra > 0 ? ` · +${extra} more` : ""}`;
+  return { count, goal, label };
 }
 
 function Day({ session, date, initiallyOpen, select, children }: {
@@ -26,7 +29,7 @@ function Day({ session, date, initiallyOpen, select, children }: {
       if (event.currentTarget.open) select();
     }}>
       <summary>
-        <span><strong>{date}</strong><Count session={session} /></span>
+        <span><strong>{date}</strong><small>{readingProgress(session).label}</small></span>
         <span className="history-toggle" aria-hidden="true" />
       </summary>
       {open && children}
@@ -78,7 +81,7 @@ export function HistoryView({ sessions, formatDate, children }: {
         <>
           <div className="history-dates" ref={index} role="group" aria-label="Reading days">
             {days.map((day, position) => {
-              const count = completedCount(day);
+              const { count, goal, label } = readingProgress(day, true);
               return (
                 <button
                   type="button"
@@ -100,12 +103,20 @@ export function HistoryView({ sessions, formatDate, children }: {
                 >
                   <svg className="day-ring" viewBox="0 0 32 32" aria-hidden="true">
                     <circle cx="16" cy="16" r="13" stroke="var(--line-strong)" />
-                    {count > 0 && <circle cx="16" cy="16" r="13" pathLength="10" strokeDasharray={`${count} 10`} transform="rotate(-90 16 16)" />}
-                    {count === 10 && <path d="m10 16 4 4 8-9" />}
+                    {count > 0 && (
+                      // Round caps span more than one chapter above 32 divisions.
+                      <circle
+                        cx="16" cy="16" r="13" pathLength={goal}
+                        strokeDasharray={`${count} ${goal}`}
+                        strokeLinecap={goal > 32 ? "butt" : "round"}
+                        transform="rotate(-90 16 16)"
+                      />
+                    )}
+                    {count === goal && <path d="m10 16 4 4 8-9" />}
                   </svg>
                   <span>
                     <strong>{shortDate.format(new Date(`${day.readingDate}T12:00:00`))}</strong>
-                    <Count session={day} compact />
+                    <small>{label}</small>
                   </span>
                 </button>
               );
