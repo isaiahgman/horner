@@ -4,7 +4,8 @@ import { localStorageNamespace } from "../qa-preview.js";
 
 import { normalizeReadingState } from "../domain/backup.js";
 import {
-  discardEntry, pendingWrites, stageWrite, type DeviceWrite, type JournalEntry,
+  discardEntry, distinctWrites, eligibleWrites, pendingWrites, stageWrite,
+  type DeviceWrite, type JournalEntry, type PendingWrite,
 } from "./device-journal.js";
 import { decodeCloudState, encodeCloudCurrent } from "./cloud-codec.js";
 import {
@@ -38,7 +39,8 @@ type PendingGuestAdoptionId =
 type StoredStateId =
   | ReadingStateScope
   | typeof LEGACY_STATE_ID
-  | PendingGuestAdoptionId;
+  | PendingGuestAdoptionId
+  | `recovered:${ReadingStateScope}:${string}`;
 
 interface StoredState {
   readonly id: StoredStateId;
@@ -414,11 +416,89 @@ async function activeClaim(scope: ReadingStateScope): Promise<string | null> {
   return record.claimToken;
 }
 
+export interface RecoveredCopy {
+  readonly token: string;
+  readonly state: ReadingState;
+}
+
+/** No transaction stays open while the reader compares or downloads copies. */
+export class DeviceRecoveryRequired extends Error {
+  constructor(
+    readonly copies: readonly ReadingState[],
+    readonly choose: (index: number) => Promise<void>,
+  ) {
+    super("Several interrupted edits need review");
+  }
+}
+
+function recoveredPrefix(scope: ReadingStateScope): `recovered:${ReadingStateScope}:` {
+  assertReadingStateScope(scope);
+  return `recovered:${scope}:`;
+}
+
+async function archiveCopies(scope: ReadingStateScope, copies: readonly PendingWrite[]) {
+  // Stable IDs make another open, a retry, or interrupted cleanup idempotent.
+  for (const { state, write } of copies) {
+    const id = `${recoveredPrefix(scope)}${write.token}` as const;
+    if (!await database.appStateV3.get(id)) await database.appStateV3.put({ id, state });
+  }
+}
+
+export async function readRecoveredCopies(scope: ReadingStateScope): Promise<RecoveredCopy[]> {
+  const prefix = recoveredPrefix(scope);
+  return database.transaction("r", database.appStateV3, async () => {
+    if (await activeClaim(scope)) return [];
+    const records = await database.appStateV3.where("id").startsWith(prefix).toArray();
+    return records.map(({ id, state }) => ({
+      token: id.slice(prefix.length),
+      state: normalizeReadingState(state),
+    }));
+  });
+}
+
+export async function deleteRecoveredCopy(scope: ReadingStateScope, token: string): Promise<void> {
+  assertClaimToken(token);
+  await database.appStateV3.delete(`${recoveredPrefix(scope)}${token}`);
+}
+
+function recoveryChoice(
+  scope: ReadingStateScope,
+  parent: string | null,
+  presented: readonly PendingWrite[],
+  copies: readonly PendingWrite[],
+): DeviceRecoveryRequired {
+  return new DeviceRecoveryRequired(copies.map(({ state }) => state), async (index) => {
+    if (!Number.isInteger(index) || !copies[index]) throw new RangeError("Invalid reading copy");
+    await database.transaction("rw", database.appStateV3, async () => {
+      const stored = await database.appStateV3.get(scope);
+      if (recordToken(stored) !== parent || await activeClaim(scope)) throw new DeviceConflictError();
+      // A burst can replace a value under the same key. Recheck the entire
+      // eligible set, including duplicate copies, before accepting an index.
+      const storage = pendingStorage();
+      if (!storage) throw new Error("Device journal is unavailable");
+      const current = eligibleWrites(pendingWrites(storage, journalPrefix(scope)), parent, null);
+      if (current.length !== presented.length || current.some((entry, i) =>
+        entry.key !== presented[i]?.key || entry.storedValue !== presented[i]?.storedValue
+      )) throw new DeviceConflictError();
+
+      const verified = distinctWrites(current);
+      const chosen = verified[index];
+      if (!chosen) throw new DeviceConflictError();
+      // Both the selected and unselected versions survive any later rollover
+      // or cloud reconciliation. Failed commits leave every journal intact.
+      await archiveCopies(scope, verified);
+      await database.appStateV3.put({ id: scope, state: chosen.state, writeToken: createClaimToken() });
+    });
+    presented.forEach(discardEntry);
+  });
+}
+
 export async function loadReadingState(
   scope: ReadingStateScope,
 ): Promise<ReadingState | undefined> {
   assertReadingStateScope(scope);
   let recovery: ReadingState | undefined;
+  let choice: DeviceRecoveryRequired | undefined;
   const cleanup: JournalEntry[] = [];
   try {
     const result = await withTimeout(
@@ -433,8 +513,18 @@ export async function loadReadingState(
         cleanup.push(...legacy, ...entries);
         const claim = entries.length ? await activeClaim(scope) : null;
         const parent = recordToken(stored);
-        const pending = entries.find(({ write }) =>
-          write.claim === claim && write.parents.includes(parent));
+        const eligible = eligibleWrites(entries, parent, claim);
+        const copies = distinctWrites(eligible);
+        if (copies.length > 1) {
+          if (!claim) choice = recoveryChoice(scope, parent, eligible, copies);
+          // Preserve the copies before showing a choice. A live tab may change
+          // the durable parent while the reader is deciding. Provisional
+          // accounts must finish their server check before exposing any data.
+          await archiveCopies(scope, copies);
+          if (choice) return;
+          return stored && { state: normalizeReadingState(stored.state), token: parent };
+        }
+        const pending = copies[0];
         // Old journals carry no proof of their parent. They can migrate
         // unversioned records but cannot supersede a guarded commit.
         const old = !stored?.writeToken && latestPendingState(
@@ -468,6 +558,9 @@ export async function loadReadingState(
       }),
       "Opening device storage",
     );
+    // Throw outside the transaction so the archives commit, but leave the
+    // original journals available until the reader has chosen.
+    if (choice) throw choice;
     cleanup.forEach(discardEntry);
     if (result) versions.set(result.state, { scope, token: result.token });
     return result?.state;
@@ -475,7 +568,9 @@ export async function loadReadingState(
     // Only expose a journal after checking its parent. If the record could
     // not be read, leave all formats alone until Retry.
     if (recovery) return recovery;
-    throw error;
+    // Even if storage is full the originals are still downloadable. Choosing
+    // a copy will retry archiving atomically with the profile write.
+    throw choice ?? error;
   }
 }
 

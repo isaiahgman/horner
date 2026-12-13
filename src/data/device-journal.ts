@@ -74,19 +74,41 @@ function decodeEntry(entry: JournalEntry): PendingWrite | undefined {
 export function pendingWrites(storage: Storage | undefined, prefix: string): PendingWrite[] {
   if (!storage) return [];
   const entries: PendingWrite[] = [];
-  try {
-    for (let i = storage.length - 1; i >= 0; i--) {
-      const key = storage.key(i);
-      if (!key?.startsWith(prefix)) continue;
-      const storedValue = storage.getItem(key);
-      if (storedValue === null) continue;
-      const entry = { storage, key, storedValue };
-      const pending = decodeEntry(entry);
-      if (pending) entries.push(pending);
-      else discardEntry(entry);
-    }
-  } catch {
-    // The durable profile is still available without localStorage.
+  const invalid: JournalEntry[] = [];
+  // Don't mutate the key list while scanning it. A partial read could turn
+  // competing copies into one apparently unambiguous replay. Let Retry handle it.
+  for (let i = storage.length - 1; i >= 0; i--) {
+    const key = storage.key(i);
+    if (!key?.startsWith(prefix)) continue;
+    const storedValue = storage.getItem(key);
+    if (storedValue === null) continue;
+    const entry = { storage, key, storedValue };
+    const pending = decodeEntry(entry);
+    if (pending) entries.push(pending);
+    else invalid.push(entry);
   }
+  invalid.forEach(discardEntry);
   return entries;
+}
+
+/** Only writes from the current local snapshot and setup attempt can compete. */
+export function eligibleWrites(
+  entries: readonly PendingWrite[],
+  parent: string | null,
+  claim: string | null,
+): PendingWrite[] {
+  return entries.filter(({ write }) => write.claim === claim && write.parents.includes(parent))
+    .sort((left, right) => left.write.token.localeCompare(right.write.token));
+}
+
+export function distinctWrites(entries: readonly PendingWrite[]): readonly PendingWrite[] {
+  if (entries.length < 2) return entries;
+  const seen = new Set<string>();
+  return entries.filter(({ state }) => {
+    // Decoding normalizes property order and legacy representations.
+    const value = JSON.stringify(state);
+    if (seen.has(value)) return false;
+    seen.add(value);
+    return true;
+  });
 }

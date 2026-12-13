@@ -16,6 +16,7 @@ const dexieMock = vi.hoisted(() => ({
   records: new Map<string, { id: string; state: unknown }>(),
   failNextPut: false,
   failNextRead: false,
+  abortNextCommit: false,
   versions: [] as number[],
 }));
 
@@ -39,6 +40,18 @@ vi.mock("dexie", () => {
     },
     async delete(id: string) {
       dexieMock.records.delete(id);
+    },
+    where(field: string) {
+      expect(field).toBe("id");
+      return {
+        startsWith(prefix: string) {
+          return {
+            async toArray() {
+              return structuredClone([...dexieMock.records.values()].filter(({ id }) => id.startsWith(prefix)));
+            },
+          };
+        },
+      };
     },
   };
 
@@ -67,7 +80,12 @@ vi.mock("dexie", () => {
       const result = previousTransaction.then(async () => {
         const before = structuredClone([...dexieMock.records.entries()]);
         try {
-          return await operation();
+          const value = await operation();
+          if (dexieMock.abortNextCommit) {
+            dexieMock.abortNextCommit = false;
+            throw new Error("simulated abort at commit");
+          }
+          return value;
         } catch (error) {
           dexieMock.records.clear();
           for (const [key, value] of before) dexieMock.records.set(key, value);
@@ -88,17 +106,21 @@ import {
   clearPendingGuestAdoption,
   commitReadingReplacement,
   createGuestIfAbsent,
+  deleteRecoveredCopy,
+  DeviceRecoveryRequired,
   EXPLICIT_SIGN_IN_INTENT_TTL_MS,
   GUEST_READING_STATE_SCOPE,
   loadReadingState,
   readExplicitSignInIntent,
   readPendingGuestAdoption,
   readLegacyReadingState,
+  readRecoveredCopies,
   replaceReadingState,
   saveReadingState,
   stageExplicitSignInIntent,
   stagePendingGuestAdoption,
   userReadingStateScope,
+  type ReadingStateScope,
 } from "./database.js";
 
 const EXPLICIT_SIGN_IN_INTENT_KEY = "horner-next-ten-explicit-sign-in-v1";
@@ -210,6 +232,7 @@ beforeEach(() => {
   dexieMock.records.clear();
   dexieMock.failNextPut = false;
   dexieMock.failNextRead = false;
+  dexieMock.abortNextCommit = false;
   localStorage.clear();
   tokenSeed = 0;
   vi.stubGlobal("window", {
@@ -693,6 +716,185 @@ describe("cross-tab profile writes", () => {
     await expect(commitReadingReplacement(scope, reset, otherTab)).rejects.toThrow("Device progress changed");
     expect(await loadReadingState(scope)).toEqual(latest);
     expect(journalEntries(USER_JOURNAL_PREFIX)).toHaveLength(0);
+  });
+});
+
+describe("competing interrupted edits", () => {
+  const guest = GUEST_READING_STATE_SCOPE;
+  const first = stateAt(1);
+  const second = setCompletion(stateAt(0), "acts", true);
+
+  async function interrupt(scope: ReadingStateScope, parent: ReadingState, next: ReadingState) {
+    dexieMock.failNextPut = true;
+    await expect(saveReadingState(scope, next, parent)).rejects.toThrow(/IndexedDB failure/);
+  }
+
+  // Both tabs opened the same durable profile before either edit was staged.
+  async function seed(scope: ReadingStateScope, alternative = second) {
+    const initial = stateAt(0);
+    await saveReadingState(scope, initial, undefined);
+    const otherTab = (await loadReadingState(scope))!;
+    await interrupt(scope, initial, first);
+    await interrupt(scope, otherTab, alternative);
+    return initial;
+  }
+
+  async function openChoice(scope: ReadingStateScope) {
+    try {
+      await loadReadingState(scope);
+    } catch (error) {
+      if (error instanceof DeviceRecoveryRequired) return error;
+      throw error;
+    }
+    throw new Error("Expected a recovery decision");
+  }
+
+  it.each([
+    { alternative: second, chooseFirst: false },
+    { alternative: setCompletion(second, "wisdom", true), chooseFirst: true },
+  ])("preserves both branches and honors the explicit choice (first: $chooseFirst)", async ({
+    alternative, chooseFirst,
+  }) => {
+    const initial = await seed(guest, alternative);
+    const journals = journalEntries(GUEST_JOURNAL_PREFIX);
+    expect(journals).toHaveLength(2);
+    const choice = await openChoice(guest);
+    expect(choice.copies).toHaveLength(2);
+    expect(choice.copies).toEqual(expect.arrayContaining([first, alternative]));
+    expect(journalEntries(GUEST_JOURNAL_PREFIX)).toEqual(journals);
+    expect(dexieMock.records.get(guest)?.state).toEqual(initial);
+
+    const selected = choice.copies.findIndex((copy) =>
+      Boolean(copy.activeSession.completedCounts.gospels) === chooseFirst,
+    );
+    await choice.choose(selected);
+    expect(journalEntries(GUEST_JOURNAL_PREFIX)).toHaveLength(0);
+    expect(await loadReadingState(guest)).toEqual(chooseFirst ? first : alternative);
+    const archived = await readRecoveredCopies(guest);
+    expect(archived).toHaveLength(2);
+    expect(archived.map(copy => copy.state)).toEqual(expect.arrayContaining([first, alternative]));
+  });
+
+  it("replays identical copies without requiring a decision", async () => {
+    await seed(guest, stateAt(1));
+    expect(await loadReadingState(guest)).toEqual(first);
+    expect(journalEntries(GUEST_JOURNAL_PREFIX)).toHaveLength(0);
+  });
+
+  it("keeps both journals intact after a late abort and allows retry", async () => {
+    const initial = await seed(guest);
+    const choice = await openChoice(guest);
+    const journals = journalEntries(GUEST_JOURNAL_PREFIX);
+    dexieMock.abortNextCommit = true;
+    await expect(choice.choose(0)).rejects.toThrow(/abort at commit/);
+    expect(dexieMock.records.get(guest)?.state).toEqual(initial);
+    expect(await readRecoveredCopies(guest)).toHaveLength(2);
+    expect(journalEntries(GUEST_JOURNAL_PREFIX)).toEqual(journals);
+    const retry = await openChoice(guest);
+    await retry.choose(0);
+    expect(await loadReadingState(guest)).toEqual(retry.copies[0]);
+    expect(await readRecoveredCopies(guest)).toHaveLength(2);
+  });
+
+  it.each(["added", "removed", "rewritten"])("rejects a choice if a journal was %s", async change => {
+    const initial = await seed(guest);
+    const choice = await openChoice(guest);
+    if (change === "added") await interrupt(guest, initial, setCompletion(initial, "psalms", true));
+    if (change === "removed") localStorage.removeItem(journalEntries(GUEST_JOURNAL_PREFIX)[0]![0]);
+    if (change === "rewritten") await interrupt(guest, first, setCompletion(first, "psalms", true));
+    const journals = journalEntries(GUEST_JOURNAL_PREFIX);
+    await expect(choice.choose(0)).rejects.toThrow();
+    expect(journalEntries(GUEST_JOURNAL_PREFIX)).toEqual(journals);
+    expect(dexieMock.records.get(guest)?.state).toEqual(initial);
+    expect(await readRecoveredCopies(guest)).toHaveLength(2);
+  });
+
+  it("rejects a stale decision after another tab changed the durable parent", async () => {
+    const initial = await seed(guest);
+    const choice = await openChoice(guest);
+    const latest = setCompletion(initial, "psalms", true);
+    await saveReadingState(guest, latest, initial);
+    await expect(choice.choose(0)).rejects.toThrow();
+    expect(await loadReadingState(guest)).toEqual(latest);
+    expect((await readRecoveredCopies(guest)).map(copy => copy.state))
+      .toEqual(expect.arrayContaining([first, second]));
+  });
+
+  it("offers both downloads if archiving fails, then retries atomically on choice", async () => {
+    const initial = await seed(guest);
+    dexieMock.failNextPut = true;
+    const choice = await openChoice(guest);
+    expect(choice.copies).toEqual(expect.arrayContaining([first, second]));
+    expect(await readRecoveredCopies(guest)).toEqual([]);
+    dexieMock.abortNextCommit = true;
+    await expect(choice.choose(0)).rejects.toThrow(/abort at commit/);
+    expect(dexieMock.records.get(guest)?.state).toEqual(initial);
+    expect(await readRecoveredCopies(guest)).toEqual([]);
+    expect(journalEntries(GUEST_JOURNAL_PREFIX)).toHaveLength(2);
+    await choice.choose(0);
+    expect(await readRecoveredCopies(guest)).toHaveLength(2);
+  });
+
+  it("lets only one tab choose and keeps both archived through repeated opens", async () => {
+    await seed(guest);
+    const a = await openChoice(guest);
+    const b = await openChoice(guest);
+    await expect(a.choose(-1)).rejects.toThrow(RangeError);
+    await expect(a.choose(a.copies.length)).rejects.toThrow(RangeError);
+    await a.choose(1);
+    await expect(b.choose(0)).rejects.toThrow("Device progress changed");
+    expect(await loadReadingState(guest)).toEqual(a.copies[1]);
+    expect(await readRecoveredCopies(guest)).toHaveLength(2);
+  });
+
+  it("keeps provisional alternatives private and defers to account setup", async () => {
+    const scope = userReadingStateScope("firebase-user_1");
+    const { claimToken } = await stagePendingGuestAdoption(scope, stateAt(0));
+    for (const state of [first, second]) {
+      dexieMock.failNextPut = true;
+      await expect(replaceReadingState(scope, state, undefined, claimToken)).rejects.toThrow(/IndexedDB/);
+    }
+    const blocked = vi.spyOn(localStorage, "removeItem").mockImplementation(() => { throw new Error("blocked"); });
+    expect(await loadReadingState(scope)).toBeUndefined();
+    expect(await loadReadingState(scope)).toBeUndefined();
+    expect(await readRecoveredCopies(scope)).toEqual([]);
+    expect((await readPendingGuestAdoption(scope))?.claimToken).toBe(claimToken);
+    blocked.mockRestore();
+    const server = stateAt(0);
+    await replaceReadingState(scope, server, undefined, claimToken);
+    await clearPendingGuestAdoption(scope, claimToken);
+    expect(await loadReadingState(scope)).toEqual(server);
+    expect(await readRecoveredCopies(scope)).toHaveLength(2);
+  });
+
+  it("never replays a partial journal scan", async () => {
+    const initial = await seed(guest);
+    const journals = journalEntries(GUEST_JOURNAL_PREFIX);
+    let reads = 0;
+    const scan = vi.spyOn(localStorage, "getItem").mockImplementation(key => {
+      if (key.startsWith(GUEST_JOURNAL_PREFIX) && ++reads === 2) throw new Error("storage interrupted");
+      return localStorage.values.get(key) ?? null;
+    });
+    await expect(loadReadingState(guest)).rejects.toThrow();
+    scan.mockRestore();
+    expect(dexieMock.records.get(guest)?.state).toEqual(initial);
+    expect(journalEntries(GUEST_JOURNAL_PREFIX)).toEqual(journals);
+    expect((await openChoice(guest)).copies).toHaveLength(2);
+  });
+
+  it("isolates saved copies by full profile scope and deletes only the requested copy", async () => {
+    const scope = userReadingStateScope("reader2");
+    const other = userReadingStateScope("reader");
+    await seed(scope);
+    const choice = await openChoice(scope);
+    await choice.choose(0);
+    const copies = await readRecoveredCopies(scope);
+    expect(copies).toHaveLength(2);
+    expect(await readRecoveredCopies(other)).toEqual([]);
+    expect(await readRecoveredCopies(guest)).toEqual([]);
+    await deleteRecoveredCopy(scope, copies[0]!.token);
+    expect(await readRecoveredCopies(scope)).toEqual([copies[1]]);
+    expect(await loadReadingState(scope)).toEqual(choice.copies[0]);
   });
 });
 
