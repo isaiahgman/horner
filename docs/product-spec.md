@@ -48,10 +48,12 @@ control have separate touch targets. Tapping the device or cloud status opens
 Settings. Each navigation destination opens at the top.
 
 The layout follows the available window, including iPad Split View beside
-Apple Books. Below 660 CSS pixels, the date and olive grove sit above the
+Apple Books. Below 600 CSS pixels, the date and olive grove sit above the
 readings and navigation stays at the bottom. Wider panes place the illustration,
 date, Apple Books shortcut and progress alongside the list, with navigation
-in the masthead. Short landscape windows use a smaller heading and illustration.
+in the masthead. The navigation stays in reach while scrolling, and the
+reading summary stays visible when the window is tall enough. Short landscape
+windows use a smaller heading and illustration.
 Changing the window size preserves checked chapters and expanded lists.
 The illustration and both styles of EB Garamond are bundled for offline use.
 
@@ -73,11 +75,12 @@ Another list may be continued before the other core rows are complete. A
 secondary focus mode may present the same fixed core session one chapter at a
 time; adding such a mode must keep continuation separate from the core flow.
 
-History is secondary. It lists only sessions the reader actually had, shows the
+History is read-only, including the most recent day. Only Today offers
+completion controls. History lists sessions the reader actually had, shows the
 core completed count plus a separate additional count, and can reveal the ten
 core results and exact additional references. The newest 30 dated summaries
-appear first. **Show older days** reveals the next 30, and chapter controls
-load when a day is expanded. The home screen must not show
+appear first. **Show older days** reveals the next 30, and chapter links and status
+marks load when a day is expanded. The home screen must not show
 backlogs, streak pressure, missed-day warnings, charts, or productivity scores.
 
 Signed-out reading belongs to a guest profile. Each verified Google account has
@@ -95,7 +98,7 @@ existing account or cloud state.
 4. Local IndexedDB persistence with schema versioning.
 5. Google sign-in and UID-private Firestore synchronization so clearing local
    browser data or changing devices does not erase progress.
-6. Recent session history and a safe undo/correction path.
+6. Read-only session history with chapter links and completion status.
 7. JSON export, validated JSON import, and confirmed reset.
 8. A best-effort persistent-storage request where supported.
 

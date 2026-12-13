@@ -36,8 +36,7 @@
   --shine: rgb(255 255 255 / 23%);
   --shade: rgb(0 0 0 / 36%);
   --selected: rgb(255 255 255 / 14%);
-  --image-filter: contrast(1.06) invert(1);
-  --blend: screen;
+  --grove-invert: 1;
 }
 
 :root[data-palette="light"] {
@@ -55,8 +54,7 @@
   --shine: #fff;
   --shade: rgb(0 0 0 / 12%);
   --selected: rgb(0 0 0 / 8%);
-  --image-filter: contrast(1.06);
-  --blend: multiply;
+  --grove-invert: 0;
 }
 
 * {
@@ -247,18 +245,16 @@ main {
   stroke-linejoin: round;
 }
 
-.engraving {
-  position: relative;
-  isolation: isolate;
-  background: var(--canvas);
-}
+.engraving { position: relative; }
+.engraving svg { position: absolute; }
 
 .engraving img {
   display: block;
   width: 100%;
   height: auto;
-  filter: var(--image-filter);
-  mix-blend-mode: var(--blend);
+  /* Invert the white paper to black, then turn its luminance into alpha.
+     Only the ink is painted, even when Safari composites the image separately. */
+  filter: contrast(1.06) invert(1) url("#grove-alpha") invert(var(--grove-invert));
   opacity: .72;
 }
 
@@ -654,9 +650,24 @@ details[open] > summary .history-toggle::after {
   min-height: 62px;
 }
 
-.history-card .quiet-note {
-  margin: 12px auto 17px;
+.history-mark {
+  display: grid;
+  width: 44px;
+  place-items: center;
+  color: var(--subtle);
 }
+
+.history-mark svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.is-complete .history-mark { color: var(--ink); }
 
 .history-additional-group {
   border-top: 1px solid var(--line);
@@ -875,7 +886,7 @@ details[open] > summary .history-toggle::after {
   }
 }
 
-@media (max-width: 659px) {
+@media (max-width: 599px) {
   /* Fade scrolling rows beneath the dock without intercepting taps. */
   .app-shell::after {
     content: "";
@@ -981,50 +992,68 @@ details[open] > summary .history-toggle::after {
 }
 
 /* A narrow, tall reading pane or a half-width tablet window. */
-@media (max-width: 659px) and (min-height: 900px), (min-width: 460px) and (max-width: 659px) {
+@media (max-width: 599px) and (min-height: 900px), (min-width: 460px) and (max-width: 599px) {
   .app-shell { --gutter: clamp(18px, 4vw, 26px); }
   main { padding-top: 14px; }
   .chapter-row { min-height: clamp(58px, 6.35vh, 72px); padding-block: 5px; }
   .engraving { width: 100%; max-width: 230px; justify-self: end; }
 }
 
-@media (min-width: 660px) {
-  html { scroll-padding-bottom: 20px; }
+@media (min-width: 600px) {
+  html {
+    --bar-padding: clamp(6px, 3svh - 6px, 16px);
+    --bar-height: calc(56px + 2 * var(--bar-padding) + env(safe-area-inset-top));
+    --reading-gap: clamp(12px, 5svh - 8px, 36px);
+    scroll-padding-block: calc(var(--bar-height) + 8px) 20px;
+  }
   .app-shell { --page-width: 1120px; padding-bottom: 32px; }
-  .topbar { padding-block: calc(16px + env(safe-area-inset-top)) 16px; }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding-block: calc(var(--bar-padding) + env(safe-area-inset-top)) var(--bar-padding);
+    background: var(--canvas);
+  }
   .sync-status { margin-left: 0; width: 126px; }
   .sync-status button { margin-left: auto; }
   .bottom-nav { position: relative; inset: auto; width: 380px; }
-  main { padding-top: clamp(24px, 3vw, 42px); }
+  .bottom-nav button { min-height: 44px; }
+  main { padding-top: var(--reading-gap); }
   .today-view {
     display: grid;
     grid-template-columns: minmax(0, 40fr) minmax(0, 52fr);
     gap: 8%;
   }
 
-  .frontispiece { align-self: start; text-align: center; }
-  .session-heading { display: flex; flex-direction: column-reverse; gap: 24px; }
-  .engraving { width: 100%; max-width: 370px; }
-  .session-heading h2 { font-size: clamp(38px, 4vw, 48px); }
-  .session-heading p { margin-top: 10px; font-size: 16px; }
-  .books-link { margin-top: 22px; }
-  .reading-progress { max-width: 310px; margin: 28px auto 10px; }
-  .chapter-row { min-height: clamp(62px, 8.1vh, 78px); padding-block: 6px; }
+  .frontispiece {
+    align-self: start;
+    text-align: center;
+    position: sticky;
+    top: calc(var(--bar-height) + var(--reading-gap));
+  }
+  .session-heading { display: flex; flex-direction: column-reverse; gap: clamp(10px, 6svh - 14px, 24px); }
+  .engraving { width: 100%; max-width: min(370px, 46svh); }
+  .session-heading h2 { font-size: clamp(30px, 7svh, clamp(38px, 4vw, 48px)); }
+  .session-heading p { margin-top: clamp(4px, 3svh - 8px, 10px); font-size: 16px; }
+  .books-link { margin-top: clamp(10px, 5svh - 10px, 22px); }
+  .reading-progress { max-width: 310px; margin: clamp(14px, 6svh - 10px, 28px) auto 10px; }
+  .chapter-row { min-height: clamp(58px, 8.1svh, 78px); padding-block: 5px; }
   .today-view :is(.chapter-copy, .additional-copy) a { font-size: 19px; }
   .secondary-view { max-width: 620px; margin: auto; }
 }
 
-@media (min-width: 660px) and (min-height: 680px) {
-  .frontispiece { position: sticky; top: 32px; }
+/* Let the summary scroll on windows too short to hold it. */
+@media (min-width: 600px) and (max-height: 359px) {
+  .frontispiece { position: static; }
 }
 
 /* Enough room for two columns even beside Books in Split View. */
-@media (min-width: 660px) and (max-width: 979px) {
+@media (min-width: 600px) and (max-width: 979px) {
   .app-shell { --gutter: 3.5vw; }
-  .topbar { padding-block: calc(10px + env(safe-area-inset-top)) 10px; }
   .bottom-nav { width: min(48vw, 365px); }
   .bottom-nav button { font-size: 13px; gap: 4px; }
   .bottom-nav button svg { width: 18px; }
+  .sync-status { width: 108px; }
   .sync-status button { font-size: 12px; }
   .today-view { grid-template-columns: minmax(0, 38fr) minmax(0, 56fr); gap: 6%; }
   .session-heading p { font-size: 14px; }
@@ -1032,13 +1061,14 @@ details[open] > summary .history-toggle::after {
   .today-view :is(.chapter-copy, .additional-copy) a { font-size: 18px; }
 }
 
-@media (min-width: 980px) and (max-height: 900px) {
-  .topbar { padding-block: calc(10px + env(safe-area-inset-top)) 10px; }
-  main { padding-top: 22px; }
+@media (min-width: 600px) and (max-width: 679px) {
+  .bottom-nav button svg { display: none; }
+  .app-shell { --check-column: 46px; --action-column: 58px; }
+  .today-view :is(.chapter-copy, .additional-copy) a { font-size: 17px; }
 }
 
 /* Keep chapters visible in a short landscape window. */
-@media (max-height: 540px) {
+@media (max-height: 540px) and (max-width: 599px) {
   .topbar { padding-block: calc(6px + env(safe-area-inset-top)) 6px; }
   main { padding-top: 12px; }
   .session-heading { gap: 10px; }
@@ -1050,14 +1080,11 @@ details[open] > summary .history-toggle::after {
   .chapter-row { min-height: 58px; padding-block: 4px; }
   .bottom-nav { --rim: 3px; }
   .bottom-nav button { min-height: 44px; }
-}
-
-@media (max-height: 540px) and (max-width: 659px) {
   .bottom-nav { bottom: calc(6px + env(safe-area-inset-bottom)); }
   .engraving { justify-self: end; }
 }
 
-@media (min-width: 460px) and (max-width: 659px) and (max-height: 450px) {
+@media (min-width: 460px) and (max-width: 599px) and (max-height: 450px) {
   .session-heading { grid-template-columns: 1fr auto; }
   .session-heading > div:first-child {
     display: grid;

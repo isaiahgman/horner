@@ -51,8 +51,6 @@ import {
   resetReadingState,
   rolloverIfNeeded,
   setCompletion,
-  setPreviousSessionCompletedCount,
-  setPreviousSessionCompletion,
   setReadingSettings,
   undoLastAdditionalChapter,
   type ReadingSession,
@@ -204,6 +202,16 @@ function CheckMark({ checked }: { readonly checked: boolean }) {
   );
 }
 
+function HistoryMark({ checked, label }: { readonly checked: boolean; readonly label: string }) {
+  return (
+    <span className="history-mark" role="img" aria-label={`${checked ? "Read" : "Unread"}: ${label}`}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d={checked ? "m5 12 5 5 9-10" : "M7 12h10"} />
+      </svg>
+    </span>
+  );
+}
+
 function OpenArrow() {
   return (
     <svg className="open-arrow" aria-hidden="true" viewBox="0 0 20 20">
@@ -241,17 +249,21 @@ function SessionRows({
         return (
           <div className="chapter-section" key={listId}>
             <div className={`chapter-row ${checked ? "is-complete" : ""} ${canContinue ? "has-continuation" : ""}`}>
-              <button
-                className="check-button"
-                type="button"
-                role="checkbox"
-                aria-checked={checked}
-                aria-label={`${checked ? "Mark unread" : "Mark read"}: ${label}`}
-                disabled={!interactive}
-                onClick={() => onChange?.(listId, !checked)}
-              >
-                <CheckMark checked={checked} />
-              </button>
+              {onChange ? (
+                <button
+                  className="check-button"
+                  type="button"
+                  role="checkbox"
+                  aria-checked={checked}
+                  aria-label={`${checked ? "Mark unread" : "Mark read"}: ${label}`}
+                  disabled={!interactive}
+                  onClick={() => onChange(listId, !checked)}
+                >
+                  <CheckMark checked={checked} />
+                </button>
+              ) : (
+                <HistoryMark checked={checked} label={label} />
+              )}
               <div className="chapter-copy">
                 <a
                   href={link.href}
@@ -316,18 +328,22 @@ function AdditionalChapterRow({
     <>
       {beginsAgain && <p className="loop-note">List begins again</p>}
       <div className={`additional-row ${checked ? "is-complete" : "is-upcoming"} ${interactive ? "is-actionable" : ""}`}>
-        <button
-          className="additional-check"
-          type="button"
-          role="checkbox"
-          aria-checked={checked}
-          aria-label={`${checked ? "Mark additional chapter unread" : "Mark additional chapter read"}: ${reference.label}`}
-          aria-describedby={positionId}
-          disabled={!interactive}
-          onClick={() => onChange?.(!checked)}
-        >
-          <CheckMark checked={checked} />
-        </button>
+        {onChange ? (
+          <button
+            className="additional-check"
+            type="button"
+            role="checkbox"
+            aria-checked={checked}
+            aria-label={`${checked ? "Mark additional chapter unread" : "Mark additional chapter read"}: ${reference.label}`}
+            aria-describedby={positionId}
+            disabled={!interactive}
+            onClick={() => onChange(!checked)}
+          >
+            <CheckMark checked={checked} />
+          </button>
+        ) : (
+          <HistoryMark checked={checked} label={reference.label} />
+        )}
         <div className="additional-copy">
           <a
             href={link.href}
@@ -493,15 +509,7 @@ function HistoryCard({ session, children }: {
   );
 }
 
-function HistoryAdditionalReading({
-  session,
-  interactive,
-  onUndo,
-}: {
-  readonly session: ReadingSession;
-  readonly interactive: boolean;
-  readonly onUndo?: ((listId: ListId, expectedCompletedCount: number) => void) | undefined;
-}) {
+function HistoryAdditionalReading({ session }: { readonly session: ReadingSession }) {
   const [openLists, setOpenLists] = useState<ReadonlySet<ListId>>(() => new Set());
   const listsWithAdditionalReading = LIST_IDS.filter(
     (listId) => additionalCompletedCount(session, listId) > 0,
@@ -515,7 +523,6 @@ function HistoryAdditionalReading({
         <span>+{additionalCompletedCount(session)}</span>
       </div>
       {listsWithAdditionalReading.map((listId) => {
-        const completed = session.completedCounts[listId];
         const additional = additionalCompletedCount(session, listId);
         return (
           <details
@@ -547,8 +554,7 @@ function HistoryAdditionalReading({
                     listId={listId}
                     offset={offset}
                     checked
-                    interactive={interactive && offset === completed - 1}
-                    onChange={() => onUndo?.(listId, completed)}
+                    interactive={false}
                   />
                 ))}
               </div>
@@ -1400,34 +1406,6 @@ export function App() {
     }
   };
 
-  const prepareHistoryMutation = (
-    visibleSession: ReadingSession,
-    listId: ListId,
-    expectedCompletedCount: number,
-  ): ReadingState | undefined => {
-    if (reconcilingRef.current) return;
-    const current = stateRef.current;
-    if (!current) return;
-    const rolled = rolloverIfNeeded(current, new Date());
-    if (rolled !== current) {
-      persistState(rolled);
-      setMessage("A new reading day has begun. History refreshed; your tap was not applied. Review the latest day and try again.");
-      return;
-    }
-
-    const latest = current.history.at(-1);
-    if (
-      !latest
-      || latest.readingDate !== visibleSession.readingDate
-      || latest.chapters[listId] !== visibleSession.chapters[listId]
-      || latest.completedCounts[listId] !== expectedCompletedCount
-    ) {
-      setMessage("History changed. Your tap was not applied; review the latest reading day and try again.");
-      return;
-    }
-    return current;
-  };
-
   const downloadBackup = (backupState: ReadingState, suffix = "") => {
     const blob = new Blob([serializeBackup(backupState)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -1664,6 +1642,11 @@ export function App() {
                   </a>
                 </div>
                 <div className="engraving" aria-hidden="true">
+                  <svg width="0" height="0" aria-hidden="true">
+                    <filter id="grove-alpha" colorInterpolationFilters="sRGB">
+                      <feColorMatrix type="luminanceToAlpha" />
+                    </filter>
+                  </svg>
                   <img src="./olive-grove.webp" width="1100" height="550" alt="" />
                 </div>
               </div>
@@ -1742,57 +1725,10 @@ export function App() {
             <h2>History</h2>
             {history.length === 0 ? (
               <div className="empty-state">Your completed reading days will appear here after the first rollover.</div>
-            ) : history.map((session, index) => (
+            ) : history.map((session) => (
               <HistoryCard key={session.readingDate} session={session}>
-                <SessionRows
-                  session={session}
-                  interactive={!reconciling && index === 0}
-                  onChange={index === 0 ? (listId, completed) => {
-                    try {
-                      const current = prepareHistoryMutation(
-                        session,
-                        listId,
-                        session.completedCounts[listId],
-                      );
-                      if (!current) return;
-                      persistState(setPreviousSessionCompletion(current, listId, completed));
-                    } catch (error) {
-                      setMessage(error instanceof Error ? error.message : "That reading can no longer be changed.");
-                    }
-                  } : undefined}
-                />
-                <HistoryAdditionalReading
-                  session={session}
-                  interactive={!reconciling && index === 0}
-                  onUndo={index === 0 ? (listId, expectedCompletedCount) => {
-                    try {
-                      const current = prepareHistoryMutation(
-                        session,
-                        listId,
-                        expectedCompletedCount,
-                      );
-                      if (!current) return;
-                      const next = setPreviousSessionCompletedCount(
-                        current,
-                        listId,
-                        expectedCompletedCount - 1,
-                      );
-                      if (next === current) return;
-                      const reference = chapterAtOffset(
-                        session,
-                        listId,
-                        expectedCompletedCount - 1,
-                      );
-                      persistState(next);
-                      setConfirmation(`${reference.label} removed from this reading day.`);
-                    } catch (error) {
-                      setMessage(error instanceof Error
-                        ? error.message
-                        : "That reading can no longer be changed.");
-                    }
-                  } : undefined}
-                />
-                {index === 0 && <p className="quiet-note">You can correct the latest reading until a later chapter in that list is marked complete.</p>}
+                <SessionRows session={session} interactive={false} />
+                <HistoryAdditionalReading session={session} />
               </HistoryCard>
             ))}
             {history.length < state.history.length && (

@@ -60,3 +60,22 @@ test("landscape keeps the chapter list in reach without scrolling past the illus
     await expectTappable(page.getByRole("button", { name: "Settings", exact: true }));
   }
 });
+
+test("open view keeps progress and navigation beside a scrolled reading", async ({ page }) => {
+  await page.setViewportSize({ width: 713, height: 544 });
+  await openToday(page);
+  await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
+  await page.getByRole("button", { name: "Read more from Gospels" }).click();
+  for (const [width, height] of [[713, 544], [713, 496], [600, 470], [625, 545], [810, 390]]) {
+    await test.step(`${width} × ${height}`, async () => {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expectNoHorizontalOverflow(page);
+      await expectTappable(page.locator(".check-button").last());
+      await expectTappable(page.locator(".books-link"));
+      await expectTappable(page.getByRole("button", { name: "History", exact: true }));
+      await expect(page.getByRole("progressbar")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
+    });
+  }
+});
