@@ -22,6 +22,17 @@ async function chooseGoal(page: Page, goal: number) {
   await expect(page.getByRole("checkbox")).toHaveCount(goal);
 }
 
+async function openGoalEditor(page: Page, expectedGoal: number) {
+  const change = page.getByRole("button", { name: "Change daily chapters" });
+  await change.click();
+  const dialog = page.getByRole("dialog", { name: "How many chapters a day?" });
+  const input = dialog.getByRole("spinbutton", { name: "Daily chapters" });
+  const save = dialog.getByRole("button", { name: "Save changes" });
+  await expect(input).toHaveValue(String(expectedGoal));
+  await expect(save).toBeDisabled();
+  return { change, dialog, input, save };
+}
+
 test("custom goals reject invalid entries and the stepper stops at both limits", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const input = await openPicker(page);
@@ -51,17 +62,49 @@ test("custom goals reject invalid entries and the stepper stops at both limits",
   await expect(start).toBeEnabled();
 });
 
-test("a one-chapter reader can select up to thirty in Settings before reading", async ({ page }) => {
+test("Settings keeps a custom goal through unfolding and saves it for an untouched day", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
   await chooseGoal(page, 1);
   await expect(page.getByRole("checkbox")).toHaveAccessibleName("Mark read: Matthew 1");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const select = page.getByRole("combobox", { name: "Daily chapters" });
-  await expect(select).toHaveValue("1");
-  await expect(select.locator("option")).toHaveText(Array.from({ length: 30 }, (_, i) => String(i + 1)));
-  await select.selectOption("30");
+  const { change, dialog, input, save } = await openGoalEditor(page, 1);
+  await expect(dialog.getByRole("button", { name: "Decrease chapters" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: /Start reading|Sign in with Google/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Custom" }).click();
+  for (const value of ["0", "2.5", "31"]) {
+    await input.fill(value);
+    await expect(save).toBeDisabled();
+  }
+  await input.fill("30");
+  await page.setViewportSize({ width: 713, height: 544 });
+  await expect(input).toHaveValue("30");
+  await expect(dialog.getByRole("button", { name: "Increase chapters" })).toBeDisabled();
+  await expect(save).toBeInViewport();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(change).toContainText("30");
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "30");
   await expect(page.getByRole("checkbox")).toHaveCount(30);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("checkbox")).toHaveCount(30);
+});
+
+test("Cancel and Escape discard the draft and return focus to the Settings button", async ({ page }) => {
+  await chooseGoal(page, 7);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  for (const dismiss of ["Cancel", "Escape"]) {
+    const { change, dialog, save } = await openGoalEditor(page, 7);
+    await dialog.getByRole("button", { name: "15", exact: true }).click();
+    await expect(save).toBeEnabled();
+    if (dismiss === "Cancel") await dialog.getByRole("button", { name: "Cancel" }).click();
+    else await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(change).toBeFocused();
+    await expect(change).toContainText("7");
+  }
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("checkbox")).toHaveCount(7);
 });
 
 test("a thirty-chapter plan unlocks Matthew 4 as extra reading after Matthew 1–3", async ({ page }) => {
@@ -116,9 +159,17 @@ test("a fifteen-chapter plan keeps each list sequential and defers changes after
   await chapters.nth(1).click();
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByLabel("Daily chapters").selectOption("2");
+  const { dialog, save } = await openGoalEditor(page, 15);
+  await dialog.getByRole("button", { name: "2", exact: true }).click();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const pending = await openGoalEditor(page, 2);
+  await pending.dialog.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "15");
+  await expect(chapters).toHaveCount(15);
+  await expect(chapters.nth(0)).toBeChecked();
+  await expect(chapters.nth(1)).toBeChecked();
   await page.clock.setFixedTime(new Date("2026-08-04T12:00:00Z"));
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "2");

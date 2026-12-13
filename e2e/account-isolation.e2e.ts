@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { createInitialState, setCompletion } from "../src/domain/state.js";
+import { createInitialState, setCompletion, setDailyGoal } from "../src/domain/state.js";
 import { openToday } from "./helpers.js";
 import { installSyntheticAccount } from "./synthetic-account.js";
 
@@ -23,7 +23,7 @@ async function signIn(page: Page, uid: "alice" | "bob", goal: number) {
   await expect(button(page, "Sign out")).toBeEnabled();
   await expect(page.locator(".cloud-card")).toContainText(`${uid}@example.test`);
   await expect(page.locator("body")).not.toContainText(uid === "alice" ? "bob@example.test" : "alice@example.test");
-  await expect(page.getByLabel("Daily chapters")).toHaveValue(String(goal));
+  await expect(button(page, "Change daily chapters")).toContainText(String(goal));
   await button(page, "Today").click();
   await expect(page.getByRole("checkbox")).toHaveCount(goal);
 }
@@ -33,7 +33,7 @@ async function signOut(page: Page) {
   await button(page, "Sign out").click();
   await expect(button(page, "Sign in with Google")).toBeEnabled();
   await expect(page.locator("body")).not.toContainText("@example.test");
-  await expect(page.getByLabel("Daily chapters")).toHaveValue("10");
+  await expect(button(page, "Change daily chapters")).toContainText("10");
 }
 
 test.beforeEach(async ({ page, baseURL }) => {
@@ -72,6 +72,25 @@ test("two readers on one browser keep their own goals, cloud saves and local gue
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
   await expect(page.getByRole("checkbox", { name: "Mark unread: Acts 1" })).toBeChecked();
   expect(await profiles(page)).toEqual({ alice: savedAlice, bob: savedBob, unauthorizedAccess: null });
+});
+
+test("saving a daily goal updates only the signed-in reader", async ({ page }) => {
+  await page.evaluate((state) => localStorage.setItem("test-cloud:bob", JSON.stringify(state)), bob);
+  await signIn(page, "alice", 6);
+  await button(page, "Settings").click();
+  await button(page, "Change daily chapters").click();
+  const field = page.getByRole("spinbutton", { name: "Daily chapters" });
+  await expect(field).toHaveValue("6");
+  await field.fill("14");
+  expect(await profiles(page)).toEqual({ alice, bob, unauthorizedAccess: null });
+  await button(page, "Save changes").click();
+  await expect.poll(() => profiles(page)).toEqual({ alice: setDailyGoal(alice, 14), bob, unauthorizedAccess: null });
+  await expect(button(page, "Change daily chapters")).toContainText("14");
+  await button(page, "Today").click();
+  await expect(page.getByRole("checkbox")).toHaveCount(6);
+  await signOut(page);
+  await button(page, "Today").click();
+  await expect(page.getByRole("checkbox", { name: "Mark unread: Acts 1" })).toBeChecked();
 });
 
 test("a late write failure cannot lock a new reader or copy guest progress into their account", async ({ page }) => {

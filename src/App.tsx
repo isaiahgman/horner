@@ -1711,9 +1711,10 @@ export function App() {
     return (
       <div className="app-shell">
         <PlanPicker
+          mode="welcome"
           busy={reconciling}
           message={notice?.kind === "message" ? notice.text : ""}
-          onStart={startGuest}
+          onSubmit={startGuest}
           onSignIn={(selectedGoal) => {
             navigate("today");
             void signIn(selectedGoal);
@@ -1905,6 +1906,8 @@ export function App() {
                 </div>
               )}
               <GoalPreference
+                key={account?.uid ?? "guest"}
+                started={todayCompleted + todayAdditional > 0}
                 goal={state.settings.dailyGoal ?? DEFAULT_DAILY_GOAL}
                 activeGoal={goal}
                 disabled={reconciling}
