@@ -1,10 +1,9 @@
 # Horner
 
 A local-first, phone-first companion for Professor Grant Horner's Ten Lists
-Bible Reading System. Ten independent chapter lists loop at your pace: only
-completed reading advances them, so skipped days never create a backlog. The
-daily milestone stays at ten chapters; additional same-day reading is counted
-separately.
+Bible Reading System. Choose 1–100 chapters a day. The default is one from
+each of ten lists. Only completed reading advances a list, so skipped days
+never create a backlog. Extra reading counts separately.
 
 **Live app:** [isaiahgman.github.io/horner](https://isaiahgman.github.io/horner/)
 
@@ -15,6 +14,12 @@ PWA, which works offline after its first successful load. Reading needs no
 account; a verified Google sign-in adds cloud recovery and cross-device sync.
 New profiles start at Day 1, while existing progress is preserved.
 
+Choose **2** to read from lists 1 and 2, then 3 and 4 on the next day
+you read. Choose **15** for two chapters each from the first five lists
+and one from every other list. The groups swap after each day with reading.
+You can change **Daily chapters** in Settings. If you have already read
+something today, the new goal starts on your next reading day.
+
 Tap a chapter to read that passage on ESV.org in a new tab. The separate
 **Apple Books** link on Today opens Crossway’s [ESV Reader’s Bible (Ebook)](https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322).
 Tap **Read** there if prompted and use the book’s contents to find the chapter.
@@ -23,8 +28,11 @@ Tap **Read** there if prompted and use the book’s contents to find the chapter
 
 - Reading saves immediately to IndexedDB. Guest progress and each Google
   account have separate local profiles; signing out hides account progress
-  without deleting it. First sign-in adopts guest progress only when that
-  account has no existing local or cloud copy.
+  without deleting it. Google sign-in from the welcome screen uses the chosen
+  plan for a new account and resumes an existing account. In Settings, select
+  **Use guest progress for a new account** to copy this browser’s guest plan and
+  progress only if that Google account has no local or cloud copy. Leave it
+  unchecked on a shared device to start a separate account at the default pace.
 - Signed-in sync checks Firestore on authentication, focus/resume, and reconnect.
   The newer revision wins; different copies at the same revision require your
   choice. Avoid editing the same account on two offline devices at once.

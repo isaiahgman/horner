@@ -1,0 +1,99 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { createInitialState, setCompletion } from "../src/domain/state.js";
+import { openToday } from "./helpers.js";
+import { installSyntheticAccount } from "./synthetic-account.js";
+
+test.use({ serviceWorkers: "block", timezoneId: "UTC" });
+
+const day = new Date(2026, 10, 3, 12);
+const alice = setCompletion(createInitialState(day, { rolloverHour: 4, dailyGoal: 6 }), "gospels", true);
+const bob = setCompletion(createInitialState(day, { rolloverHour: 4, dailyGoal: 8 }), "pentateuch", true);
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const profiles = (page: Page) => page.evaluate(() => ({
+  alice: JSON.parse(localStorage.getItem("test-cloud:alice")!),
+  bob: JSON.parse(localStorage.getItem("test-cloud:bob")!),
+  unauthorizedAccess: sessionStorage.getItem("unexpected-account"),
+}));
+
+async function signIn(page: Page, uid: "alice" | "bob", goal: number) {
+  await page.evaluate((next) => sessionStorage.setItem("next-user", next), uid);
+  await button(page, "Sign in with Google").click();
+  await expect(button(page, "Sign out")).toBeEnabled();
+  await expect(page.locator(".cloud-card")).toContainText(`${uid}@example.test`);
+  await expect(page.locator("body")).not.toContainText(uid === "alice" ? "bob@example.test" : "alice@example.test");
+  await expect(page.getByLabel("Daily chapters")).toHaveValue(String(goal));
+  await button(page, "Today").click();
+  await expect(page.getByRole("checkbox")).toHaveCount(goal);
+}
+
+async function signOut(page: Page) {
+  await button(page, "Settings").click();
+  await button(page, "Sign out").click();
+  await expect(button(page, "Sign in with Google")).toBeEnabled();
+  await expect(page.locator("body")).not.toContainText("@example.test");
+  await expect(page.getByLabel("Daily chapters")).toHaveValue("10");
+}
+
+test.beforeEach(async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error("A local preview URL is required.");
+  await installSyntheticAccount(page, baseURL);
+  await page.clock.setFixedTime(new Date("2026-11-03T12:00:00Z"));
+  await openToday(page);
+  await page.getByRole("checkbox", { name: "Mark read: Acts 1" }).click();
+  await button(page, "Settings").click();
+  await page.evaluate((state) => localStorage.setItem("test-cloud:alice", JSON.stringify(state)), alice);
+});
+
+test("two readers on one browser keep their own goals, cloud saves and local guest progress", async ({ page }) => {
+  await page.evaluate((state) => localStorage.setItem("test-cloud:bob", JSON.stringify(state)), bob);
+  await signIn(page, "alice", 6);
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "Mark read: Romans 1" }).click();
+  const savedAlice = setCompletion(alice, "romansToHebrews", true);
+  await expect.poll(() => profiles(page)).toEqual({ alice: savedAlice, bob, unauthorizedAccess: null });
+  await signOut(page);
+
+  await signIn(page, "bob", 8);
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: "Mark unread: Genesis 1" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "Mark read: Psalm 1" }).click();
+  const savedBob = setCompletion(bob, "psalms", true);
+  await expect.poll(() => profiles(page)).toEqual({ alice: savedAlice, bob: savedBob, unauthorizedAccess: null });
+  await signOut(page);
+
+  await signIn(page, "alice", 6);
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(2);
+  await expect(page.getByRole("checkbox", { name: "Mark unread: Romans 1" })).toBeChecked();
+  await signOut(page);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: "Mark unread: Acts 1" })).toBeChecked();
+  expect(await profiles(page)).toEqual({ alice: savedAlice, bob: savedBob, unauthorizedAccess: null });
+});
+
+test("a late write failure cannot lock a new reader or copy guest progress into their account", async ({ page }) => {
+  await signIn(page, "alice", 6);
+  await page.evaluate(() => sessionStorage.setItem("reject-late", "alice"));
+  await page.getByRole("checkbox", { name: "Mark read: Genesis 1" }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("save-waiting"))).toBe("alice");
+  await signOut(page);
+
+  // The shared guest has read Acts. Bob has no existing cloud or local account.
+  await signIn(page, "bob", 10);
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await page.evaluate(() => sessionStorage.removeItem("reject-late"));
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("save-waiting"))).toBeNull();
+  await page.getByRole("checkbox", { name: "Mark read: Job 1" }).click();
+  await expect.poll(() => profiles(page)).toEqual({
+    alice,
+    bob: setCompletion(createInitialState(day), "wisdom", true),
+    unauthorizedAccess: null,
+  });
+  await signOut(page);
+  await button(page, "Today").click();
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: "Mark unread: Acts 1" })).toBeChecked();
+});

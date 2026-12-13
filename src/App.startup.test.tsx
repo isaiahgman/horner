@@ -192,9 +192,10 @@ describe("failed profile reads", () => {
     const scope = user ? SCOPE_A : "guest";
     const changeAccount = await mountApp();
     changeAccount(user);
-    await vi.waitFor(() => expect(records.has(scope)).toBe(true));
+    await vi.waitFor(() => expect(publishedReadingStates()).toContainEqual(createInitialState(NOW)));
     await vi.advanceTimersByTimeAsync(0);
-    expect(records.get(scope)).toEqual(createInitialState(NOW));
+    if (user) expect(records.get(scope)).toEqual(createInitialState(NOW));
+    else expect(records.has(scope)).toBe(false);
     expect(hasOpenError()).toBe(false);
     if (user) expect(harness.saveCloud).toHaveBeenCalledWith(user.uid, createInitialState(NOW));
     else expect(harness.saveCloud).not.toHaveBeenCalled();

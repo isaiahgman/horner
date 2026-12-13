@@ -14,20 +14,26 @@ export async function installSyntheticAccount(page: Page, baseURL: string) {
 }
 
 const adapter = `
-const user = { uid: "synthetic", email: "reader@example.test", emailVerified: true,
-  providerData: [{providerId: "google.com"}] };
+const userFor = (uid) => ({ uid, email: (uid === "synthetic" ? "reader" : uid) + "@example.test",
+  emailVerified: true, providerData: [{providerId: "google.com"}] });
 let notify;
-const current = () => JSON.parse(localStorage.getItem("test-cloud"));
+const cloudKey = uid => uid === "synthetic" ? "test-cloud" : "test-cloud:" + uid;
+const current = uid => JSON.parse(localStorage.getItem(cloudKey(uid)));
 function checkUser(uid) {
-  if (uid !== user.uid || !sessionStorage.getItem("signed-in")) throw Error("Unexpected account");
+  if (!uid || uid !== sessionStorage.getItem("signed-in")) {
+    sessionStorage.setItem("unexpected-account", String(uid));
+    throw Error("Unexpected account");
+  }
 }
 export function observeCloudAccount(listener) {
   notify = listener;
-  queueMicrotask(() => listener(sessionStorage.getItem("signed-in") ? user : null));
+  const uid = sessionStorage.getItem("signed-in");
+  queueMicrotask(() => listener(uid ? userFor(uid) : null));
   return () => { notify = undefined; };
 }
 export async function signInToCloud() {
-  sessionStorage.setItem("signed-in", "yes");
+  const user = userFor(sessionStorage.getItem("next-user") || "synthetic");
+  sessionStorage.setItem("signed-in", user.uid);
   notify(user);
   return user;
 }
@@ -38,7 +44,7 @@ export async function signOutOfCloud() {
 export async function waitForCloudWrites() {}
 export async function loadCloudState(uid) {
   checkUser(uid);
-  const state = current();
+  const state = current(uid);
   if (sessionStorage.getItem("hold-cloud")) {
     sessionStorage.setItem("cloud-waiting", "yes");
     while (sessionStorage.getItem("hold-cloud")) await new Promise(r => setTimeout(r, 10));
@@ -48,14 +54,20 @@ export async function loadCloudState(uid) {
 }
 export async function createCloudStateIfAbsent(uid, state) {
   checkUser(uid);
-  if (current()) return false;
-  localStorage.setItem("test-cloud", JSON.stringify(state));
+  if (current(uid)) return false;
+  localStorage.setItem(cloudKey(uid), JSON.stringify(state));
   return true;
 }
 export async function saveCloudState(uid, state) {
   checkUser(uid);
   sessionStorage.setItem("cloud-saves", Number(sessionStorage.getItem("cloud-saves")) + 1);
-  if (current()?.revision >= state.revision) throw {code: "permission-denied"};
-  localStorage.setItem("test-cloud", JSON.stringify(state));
+  if (sessionStorage.getItem("reject-late") === uid) {
+    sessionStorage.setItem("save-waiting", uid);
+    while (sessionStorage.getItem("reject-late") === uid) await new Promise(r => setTimeout(r, 10));
+    sessionStorage.removeItem("save-waiting");
+    throw {code: "permission-denied"};
+  }
+  if (current(uid)?.revision >= state.revision) throw {code: "permission-denied"};
+  localStorage.setItem(cloudKey(uid), JSON.stringify(state));
 }
 `;

@@ -47,16 +47,16 @@ test("QA reading never opens or mutates the production local store", async ({ pa
   // QA app runs. These sentinels contain no personal progress or backup data.
   await page.goto("/qa-build.json");
   await page.evaluate(async () => {
-    localStorage.setItem("horner-next-ten-pending-v4:guest", "synthetic-production-journal");
+    localStorage.setItem("horner-next-ten-pending-v5:guest", "synthetic-production-journal");
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("horner-next-ten", 2);
-      request.onupgradeneeded = () => request.result.createObjectStore("appState", { keyPath: "id" });
+      const request = indexedDB.open("horner-next-ten", 30);
+      request.onupgradeneeded = () => request.result.createObjectStore("appStateV3", { keyPath: "id" });
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
     await new Promise<void>((resolve, reject) => {
-      const transaction = database.transaction("appState", "readwrite");
-      transaction.objectStore("appState").put({ id: "guest", sentinel: "synthetic-production-state" });
+      const transaction = database.transaction("appStateV3", "readwrite");
+      transaction.objectStore("appStateV3").put({ id: "guest", sentinel: "synthetic-production-state" });
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
     });
@@ -68,17 +68,17 @@ test("QA reading never opens or mutates the production local store", async ({ pa
   await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1" })).toBeVisible();
   const sentinel = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("horner-next-ten", 2);
+      const request = indexedDB.open("horner-next-ten", 30);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
     const value = await new Promise<unknown>((resolve, reject) => {
-      const request = database.transaction("appState").objectStore("appState").get("guest");
+      const request = database.transaction("appStateV3").objectStore("appStateV3").get("guest");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
     database.close();
-    return { value, journal: localStorage.getItem("horner-next-ten-pending-v4:guest") };
+    return { value, journal: localStorage.getItem("horner-next-ten-pending-v5:guest") };
   });
   expect(sentinel).toEqual({
     value: { id: "guest", sentinel: "synthetic-production-state" },

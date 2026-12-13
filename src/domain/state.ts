@@ -8,7 +8,9 @@ import {
   type ListId,
 } from "./lists.js";
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
+export const DEFAULT_DAILY_GOAL: number = LIST_IDS.length;
+export const MAX_DAILY_GOAL = 100;
 export const DEFAULT_ROLLOVER_HOUR = 4;
 export const MAX_READING_HISTORY_SESSIONS = 10_000;
 export const MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION = 1_023;
@@ -32,6 +34,10 @@ export const DAY_ONE_STARTING_CHAPTERS: Readonly<ListRecord<ChapterId>> = {
 
 export interface ReadingSession {
   readonly readingDate: string;
+  /** Snapshot the plan so a later preference change cannot rewrite history. */
+  readonly goal?: number;
+  /** Zero-based index of the first list receiving a remainder chapter. */
+  readonly startList?: number;
   readonly chapters: Readonly<ListRecord<ChapterId>>;
   /**
    * Contiguous chapters completed from each session's fixed starting chapter.
@@ -43,6 +49,7 @@ export interface ReadingSession {
 
 export interface ReadingSettings {
   readonly rolloverHour: number;
+  readonly dailyGoal?: number;
   readonly preferredBibleUrl?: string;
 }
 
@@ -67,11 +74,20 @@ function assertRolloverHour(rolloverHour: number): void {
   }
 }
 
+function assertDailyGoal(goal: number): void {
+  if (!Number.isInteger(goal) || goal < 1 || goal > MAX_DAILY_GOAL) {
+    throw new RangeError(`dailyGoal must be an integer from 1 through ${MAX_DAILY_GOAL}`);
+  }
+}
+
 function normalizeSettings(settings: ReadingSettings): ReadingSettings {
   assertRolloverHour(settings.rolloverHour);
-  const preferredBibleUrl = settings.preferredBibleUrl;
+  const { dailyGoal: goal = DEFAULT_DAILY_GOAL } = settings;
+  assertDailyGoal(goal);
+  const goalSetting = goal === DEFAULT_DAILY_GOAL ? {} : { dailyGoal: goal };
+  const { rolloverHour, preferredBibleUrl } = settings;
   if (preferredBibleUrl === undefined) {
-    return { rolloverHour: settings.rolloverHour };
+    return { rolloverHour, ...goalSetting };
   }
   if (preferredBibleUrl.length > MAX_PREFERRED_BIBLE_URL_LENGTH) {
     throw new RangeError("preferredBibleUrl is too long");
@@ -83,7 +99,7 @@ function normalizeSettings(settings: ReadingSettings): ReadingSettings {
   } catch {
     throw new TypeError("preferredBibleUrl must be a valid HTTPS URL");
   }
-  return { rolloverHour: settings.rolloverHour, preferredBibleUrl };
+  return { rolloverHour, preferredBibleUrl, ...goalSetting };
 }
 
 function assertRevision(revision: number): void {
@@ -125,12 +141,54 @@ export function readingDateFor(now: Date, rolloverHour: number): string {
 export function createSession(
   readingDate: string,
   cursors: Readonly<ListRecord<number>>,
+  goal = DEFAULT_DAILY_GOAL,
+  startList = 0,
 ): ReadingSession {
+  assertDailyGoal(goal);
+  if (!Number.isInteger(startList) || startList < 0 || startList >= LIST_IDS.length) {
+    throw new RangeError("startList must be a valid zero-based list index");
+  }
   return {
     readingDate,
     chapters: listRecord((listId) => chapterAt(listId, cursors[listId]).id),
     completedCounts: listRecord(() => 0),
+    ...(goal === DEFAULT_DAILY_GOAL ? {} : { goal }),
+    ...(startList === 0 ? {} : { startList }),
   };
+}
+
+export function dailyGoal(session: ReadingSession): number {
+  return session.goal ?? DEFAULT_DAILY_GOAL;
+}
+
+export function plannedCount(session: ReadingSession, listId: ListId): number {
+  const goal = dailyGoal(session);
+  const size = LIST_IDS.length;
+  // Each full round gives every list a chapter. The remainder wraps through Acts.
+  const position = (LIST_IDS.indexOf(listId) - (session.startList ?? 0) + size) % size;
+  return Math.floor(goal / size) + (position < goal % size ? 1 : 0);
+}
+
+export function plannedLists(session: ReadingSession): ListId[] {
+  const goal = dailyGoal(session);
+  if (goal >= LIST_IDS.length) return [...LIST_IDS];
+  const start = session.startList ?? 0;
+  return [...LIST_IDS.slice(start), ...LIST_IDS.slice(0, start)].slice(0, goal);
+}
+
+export function plannedCompletedCount(session: ReadingSession): number {
+  return LIST_IDS.reduce(
+    (total, listId) => total + Math.min(plannedCount(session, listId), session.completedCounts[listId]),
+    0,
+  );
+}
+
+/** Count only chapters beyond a list's whole assignment, even for multi-chapter plans. */
+export function extraCount(session: ReadingSession, listId?: ListId): number {
+  if (listId !== undefined) {
+    return Math.max(0, session.completedCounts[listId] - plannedCount(session, listId));
+  }
+  return totalCompletedCount(session) - plannedCompletedCount(session);
 }
 
 export function createInitialState(
@@ -148,6 +206,7 @@ export function createInitialState(
     activeSession: createSession(
       readingDateFor(now, normalizedSettings.rolloverHour),
       cursors,
+      normalizedSettings.dailyGoal,
     ),
     history: [],
     settings: normalizedSettings,
@@ -168,17 +227,7 @@ export function setCompletion(
       "Cannot mark the core chapter unread while additional chapters are completed",
     );
   }
-  return {
-    ...state,
-    revision: nextRevision(state.revision),
-    activeSession: {
-      ...state.activeSession,
-      completedCounts: {
-        ...state.activeSession.completedCounts,
-        [listId]: completed ? 1 : 0,
-      },
-    },
-  };
+  return setActiveSessionCompletedCount(state, listId, completed ? 1 : 0);
 }
 
 export function toggleCompletion(state: ReadingState, listId: ListId): ReadingState {
@@ -275,6 +324,9 @@ function setActiveSessionCompletedCount(
   count: number,
 ): ReadingState {
   assertCompletedCount(count);
+  if (count > 0 && plannedCount(state.activeSession, listId) === 0) {
+    throw new Error("Cannot complete a list outside the active reading plan");
+  }
   if (state.activeSession.completedCounts[listId] === count) return state;
   return {
     ...state,
@@ -337,11 +389,18 @@ export function rolloverIfNeeded(state: ReadingState, now: Date): ReadingState {
   }
 
   const cursors = advanceCompletedCursors(state);
+  const session = state.activeSession;
+  const goal = state.settings.dailyGoal ?? DEFAULT_DAILY_GOAL;
+  // Rotate once per day with reading, regardless of missed dates or bonus chapters.
+  const step = totalCompletedCount(session) > 0 ? dailyGoal(session) : 0;
+  const start = goal === dailyGoal(session)
+    ? ((session.startList ?? 0) + step) % LIST_IDS.length
+    : 0;
   return {
     ...state,
     revision: nextRevision(state.revision),
     cursors,
-    activeSession: createSession(readingDate, cursors),
+    activeSession: createSession(readingDate, cursors, goal, start),
     history: [...state.history, state.activeSession].slice(
       -MAX_READING_HISTORY_SESSIONS,
     ),
@@ -398,6 +457,9 @@ export function setPreviousSessionCompletedCount(
   if (!previousSession || previousSession.completedCounts[listId] === count) {
     return state;
   }
+  if (count > 0 && plannedCount(previousSession, listId) === 0) {
+    throw new Error("Cannot complete a list outside the previous reading plan");
+  }
   if (state.activeSession.completedCounts[listId] > 0) {
     throw new Error("Cannot change the previous chapter after its successor has progress");
   }
@@ -427,6 +489,7 @@ export function setPreviousSessionCompletedCount(
 function sameSettings(left: ReadingSettings, right: ReadingSettings): boolean {
   return (
     left.rolloverHour === right.rolloverHour &&
+    left.dailyGoal === right.dailyGoal &&
     left.preferredBibleUrl === right.preferredBibleUrl
   );
 }
@@ -439,11 +502,21 @@ export function setReadingSettings(
   if (sameSettings(state.settings, normalizedSettings)) {
     return state;
   }
+  const replan = normalizedSettings.dailyGoal !== state.settings.dailyGoal
+    && totalCompletedCount(state.activeSession) === 0;
   return {
     ...state,
     revision: nextRevision(state.revision),
     settings: normalizedSettings,
+    activeSession: replan
+      ? createSession(state.activeSession.readingDate, state.cursors, normalizedSettings.dailyGoal)
+      : state.activeSession,
   };
+}
+
+export function setDailyGoal(state: ReadingState, goal: number): ReadingState {
+  assertDailyGoal(goal);
+  return setReadingSettings(state, { ...state.settings, dailyGoal: goal });
 }
 
 export function resetReadingState(state: ReadingState, now: Date): ReadingState {

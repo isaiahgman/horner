@@ -22,11 +22,13 @@ in either location.
 
 - There are ten independent, looping chapter cursors.
 - Only completed reading advances a cursor; elapsed dates never do.
-- An active session always contains exactly one fixed core chapter from every
-  list. A completed core chapter may have a contiguous same-day continuation.
+- Each session fixes the ten cursor positions, the goal (1–100, default 10)
+  and a rotating starting list. A list may have zero or more planned chapters.
+  Preserve contiguous completion within each list and count optional extras
+  after that list's planned chapters.
 - Checking a core or additional chapter must not replace it under the reader's
   finger during the current reading session.
-- The core completion milestone is always out of ten. Additional chapters are
+- The daily milestone uses the session's own goal. Additional chapters are
   reported separately and never inflate that denominator.
 - On rollover, each list advances by exactly the contiguous number of chapters
   recorded for it; an unread list stays put.
@@ -70,7 +72,7 @@ Firebase, browser APIs, or implicit clock access in domain code.
 ## Working agreement
 
 - Prefer small, direct changes over new infrastructure or abstractions.
-- Keep the default home screen centered on the next ten chapters; new metrics,
+- Keep the default home screen centered on the planned chapters; new metrics,
   reminders, accounts, or social features are out of scope unless requested.
 - Run `npm run check` for code changes and `npm run build` for changes that can
   affect production output. Run `npm audit` when dependencies change.

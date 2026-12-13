@@ -35,16 +35,19 @@ import { parseBackupJson, serializeBackup } from "./domain/backup.js";
 import {
   LIST_IDS,
   READING_LIST_BY_ID,
-  type ChapterId,
-  type ChapterReference,
   type ListId,
 } from "./domain/lists.js";
 import {
-  additionalCompletedCount,
+  extraCount,
   chapterAtOffset,
   completeNextAdditionalChapter,
-  completedCount,
-  coreCompleted,
+  plannedCompletedCount,
+  dailyGoal,
+  plannedCount,
+  plannedLists,
+  setDailyGoal,
+  DEFAULT_DAILY_GOAL,
+  DEFAULT_ROLLOVER_HOUR,
   createInitialState,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   rebaseReadingState,
@@ -58,6 +61,8 @@ import {
 } from "./domain/state.js";
 
 import { isQaPreview, qaCommitSha, qaPrNumber } from "./qa-preview.js";
+import { Engraving } from "./Engraving.js";
+import { PlanPicker, GoalPreference } from "./PlanPicker.js";
 import { HistoryView } from "./HistoryView.js";
 import { StoragePreference } from "./StoragePreference.js";
 import { saveAppearance } from "./appearance.js";
@@ -125,12 +130,6 @@ function loadCloudModule(): Promise<CloudModule> {
   return cloudModulePromise;
 }
 
-function chapterReference(listId: ListId, chapterId: ChapterId): ChapterReference {
-  const reference = READING_LIST_BY_ID[listId].chapters.find(({ id }) => id === chapterId);
-  if (!reference) throw new RangeError(`${chapterId} is not part of list ${listId}`);
-  return reference;
-}
-
 function NavIcon({ view }: { readonly view: View }) {
   if (view === "today") {
     return (
@@ -182,11 +181,18 @@ function initialAdditionalRevealCount(completedAdditional: number): number {
   );
 }
 
-function ReadingProgress({ completed }: { readonly completed: number }) {
+function ReadingProgress({ completed, goal }: { readonly completed: number; readonly goal: number }) {
+  if (goal > 20) {
+    return (
+      <svg className="progress-track continuous" viewBox={`0 0 ${goal} 1`} preserveAspectRatio="none" aria-hidden="true">
+        <rect width={completed} height="1" fill="var(--ink)" />
+      </svg>
+    );
+  }
   return (
     <span className="progress-track" aria-hidden="true">
-      {LIST_IDS.map((id, index) => (
-        <span key={id} className={index < completed ? "filled" : ""} />
+      {Array.from({ length: goal }, (_, index) => (
+        <span key={index} className={index < completed ? "filled" : ""} />
       ))}
     </span>
   );
@@ -232,74 +238,84 @@ function SessionRows({
 }: {
   readonly session: ReadingSession;
   readonly interactive: boolean;
-  readonly onChange?: ((listId: ListId, completed: boolean) => void) | undefined;
+  readonly onChange?: ((listId: ListId, completed: boolean, offset: number) => void) | undefined;
   readonly onContinue?: ((listId: ListId) => void) | undefined;
   readonly expandedListId?: ListId | null | undefined;
   readonly afterRow?: ((listId: ListId) => ReactNode) | undefined;
 }) {
   return (
     <div className="chapter-list">
-      {LIST_IDS.map((listId, index) => {
-        const reference = chapterReference(listId, session.chapters[listId]);
-        const label = reference.label;
-        const link = bibleLinkFor(reference);
-        const checked = coreCompleted(session, listId);
-        const additional = additionalCompletedCount(session, listId);
-        const canContinue = checked && Boolean(onContinue);
-        const expanded = expandedListId === listId;
-        const continuationId = `continue-${session.readingDate}-${listId}`;
-        return (
-          <div className="chapter-section" key={listId}>
-            <div className={`chapter-row ${checked ? "is-complete" : ""} ${canContinue ? "has-continuation" : ""}`}>
-              {onChange ? (
-                <button
-                  className="check-button"
-                  type="button"
-                  role="checkbox"
-                  aria-checked={checked}
-                  aria-label={`${checked ? "Mark unread" : "Mark read"}: ${label}`}
-                  disabled={!interactive}
-                  onClick={() => onChange(listId, !checked)}
-                >
-                  <CheckMark checked={checked} />
-                </button>
-              ) : (
-                <HistoryMark checked={checked} label={label} />
-              )}
-              <div className="chapter-copy">
-                <a
-                  href={link.href}
-                  target={link.target}
-                  rel={link.rel}
-                  referrerPolicy="no-referrer"
-                  aria-label={`Open ${label} on ESV.org in a new tab`}
-                >
-                  {label}
-                </a>
-                <span className="list-name">{index + 1} · {READING_LIST_BY_ID[listId].name}</span>
+      {plannedLists(session).flatMap((listId) => {
+        const planned = plannedCount(session, listId);
+        const completed = session.completedCounts[listId];
+        return Array.from({ length: planned }, (_, offset) => {
+          const reference = chapterAtOffset(session, listId, offset);
+          const label = reference.label;
+          const link = bibleLinkFor(reference);
+          const checked = offset < completed;
+          const last = offset === planned - 1;
+          const actionable = checked ? last || offset === completed - 1 : offset === completed;
+          const additional = extraCount(session, listId);
+          const canContinue = last && checked && Boolean(onContinue);
+          const expanded = expandedListId === listId;
+          const continuationId = `continue-${session.readingDate}-${listId}`;
+          return (
+            <div className="chapter-section" key={`${listId}-${offset}`}>
+              <div className={`chapter-row ${checked ? "is-complete" : ""} ${canContinue ? "has-continuation" : ""}`}>
+                {onChange ? (
+                  <button
+                    className="check-button"
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    aria-label={`${checked ? "Mark unread" : "Mark read"}: ${label}`}
+                    disabled={!interactive || !actionable}
+                    title={actionable ? undefined : checked ? "Undo the later chapter first" : "Read the preceding chapter first"}
+                    onClick={() => onChange(listId, !checked, offset)}
+                  >
+                    <CheckMark checked={checked} />
+                  </button>
+                ) : (
+                  <HistoryMark checked={checked} label={label} />
+                )}
+                <div className="chapter-copy">
+                  <a
+                    href={link.href}
+                    target={link.target}
+                    rel={link.rel}
+                    referrerPolicy="no-referrer"
+                    aria-label={`Open ${label} on ESV.org in a new tab`}
+                  >
+                    {label}
+                  </a>
+                  <span className="list-name">
+                    {LIST_IDS.indexOf(listId) + 1} · {READING_LIST_BY_ID[listId].name}
+                    {planned > 1 && ` · ${offset + 1}/${planned}`}
+                  </span>
+                </div>
+                {canContinue ? (
+                  <button
+                    className="continue-button"
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-controls={expanded ? continuationId : undefined}
+                    aria-label={expanded
+                      ? `Show less from ${READING_LIST_BY_ID[listId].name}`
+                      : additional > 0
+                        ? `Continue ${READING_LIST_BY_ID[listId].name}; ${additional} additional ${additional === 1 ? "chapter" : "chapters"} read`
+                        : `Read more from ${READING_LIST_BY_ID[listId].name}`}
+                    onClick={() => onContinue?.(listId)}
+                  >
+                    <span>{expanded ? "Less" : additional > 0 ? `+${additional}` : "More"}</span>
+                  </button>
+                ) : (
+                  <OpenArrow />
+                )}
               </div>
-              {canContinue ? (
-                <button
-                  className="continue-button"
-                  type="button"
-                  aria-expanded={expanded}
-                  aria-controls={expanded ? continuationId : undefined}
-                  aria-label={expanded
-                    ? `Show less from ${READING_LIST_BY_ID[listId].name}`
-                    : additional > 0
-                      ? `Continue ${READING_LIST_BY_ID[listId].name}; ${additional} additional ${additional === 1 ? "chapter" : "chapters"} read`
-                      : `Read more from ${READING_LIST_BY_ID[listId].name}`}
-                  onClick={() => onContinue?.(listId)}
-                >
-                  <span>{expanded ? "Less" : additional > 0 ? `+${additional}` : "More"}</span>
-                </button>
-              ) : (
-                <OpenArrow />
-              )}
+              {last && afterRow?.(listId)}
             </div>
-            {afterRow?.(listId)}
-          </div>
-        );
+          );
+        });
       })}
     </div>
   );
@@ -357,7 +373,7 @@ function AdditionalChapterRow({
           >
             {reference.label}
           </a>
-          <span id={positionId} className="list-name">Additional chapter {offset}</span>
+          <span id={positionId} className="list-name">Additional chapter {offset - plannedCount(session, listId) + 1}</span>
         </div>
         <OpenArrow />
       </div>
@@ -408,28 +424,29 @@ function AdditionalReadingPanel({
     (target?.closest(".additional-row") ?? target)?.scrollIntoView({ block: "nearest" });
   }, [listId, revealedCount, showEarlier]);
   const completed = session.completedCounts[listId];
-  const additional = additionalCompletedCount(session, listId);
+  const additional = extraCount(session, listId);
+  const planned = plannedCount(session, listId);
   const boundedRevealed = Math.min(
     Math.max(revealedCount, initialAdditionalRevealCount(additional)),
-    MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1,
+    MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - planned,
   );
   // Keep the latest completed chapter, the next chapter, and a small preview
   // visible as the reader undoes across previously revealed batch boundaries.
   const compactVisibleEnd = Math.min(
     boundedRevealed,
-    Math.max(6, completed + 2),
+    Math.max(6, additional + 3),
   );
   const compactedCount = Math.max(0, compactVisibleEnd - 6);
   const hiddenCount = showEarlier ? 0 : compactedCount;
   const visibleEnd = showEarlier ? boundedRevealed : compactVisibleEnd;
   const offsets = Array.from(
     { length: visibleEnd - hiddenCount },
-    (_, index) => hiddenCount + index + 1,
+    (_, index) => hiddenCount + index + planned,
   );
   const listName = READING_LIST_BY_ID[listId].name;
   const panelId = `continue-${session.readingDate}-${listId}`;
   const headingId = `${panelId}-heading`;
-  const nextBatchSize = Math.min(3, MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1 - boundedRevealed);
+  const nextBatchSize = Math.min(3, MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - planned - boundedRevealed);
   const canRevealNextBatch = additional >= boundedRevealed && nextBatchSize > 0;
 
   return (
@@ -509,18 +526,18 @@ function AdditionalReadingPanel({
 function HistoryAdditionalReading({ session }: { readonly session: ReadingSession }) {
   const [openLists, setOpenLists] = useState<ReadonlySet<ListId>>(() => new Set());
   const listsWithAdditionalReading = LIST_IDS.filter(
-    (listId) => additionalCompletedCount(session, listId) > 0,
+    (listId) => extraCount(session, listId) > 0,
   );
   if (listsWithAdditionalReading.length === 0) return null;
 
   return (
     <section className="history-additional" aria-label="Additional chapters">
       <div className="history-additional-heading">
-        <strong>Beyond the ten</strong>
-        <span>+{additionalCompletedCount(session)}</span>
+        <strong>{dailyGoal(session) === 10 ? "Beyond the ten" : "Beyond the goal"}</strong>
+        <span>+{extraCount(session)}</span>
       </div>
       {listsWithAdditionalReading.map((listId) => {
-        const additional = additionalCompletedCount(session, listId);
+        const additional = extraCount(session, listId);
         return (
           <details
             className="history-additional-group"
@@ -544,7 +561,7 @@ function HistoryAdditionalReading({ session }: { readonly session: ReadingSessio
             </summary>
             {openLists.has(listId) && (
               <div className="additional-list is-history">
-                {Array.from({ length: additional }, (_, index) => index + 1).map((offset) => (
+                {Array.from({ length: additional }, (_, index) => index + plannedCount(session, listId)).map((offset) => (
                   <AdditionalChapterRow
                     key={offset}
                     session={session}
@@ -581,6 +598,8 @@ export function App() {
   const [reloadRequired, setReloadRequired] = useState<"conflict" | "setup">();
   const [account, setAccount] = useState<User | null>();
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
+  const [welcome, setWelcome] = useState(false);
+  const [includeGuest, setIncludeGuest] = useState(false);
   const [reconciling, setReconciling] = useState(true);
   const [storageError, setStorageError] = useState("");
   const [profileOpenError, setProfileOpenError] = useState("");
@@ -603,7 +622,10 @@ export function App() {
   const reconcilingRef = useRef(true);
   const interactionLockCountRef = useRef(1);
   const initialAuthPendingRef = useRef(true);
-  const explicitSignInRef = useRef(false);
+  // A storage event in another tab is never consent to transfer guest data.
+  // Bind the choice to the UID returned by this tab's actual popup.
+  type SignInChoice = { uid: string; initial: ReadingState };
+  const signInChoiceRef = useRef<Promise<SignInChoice | null> | null>(null);
   const authObserverReadyRef = useRef(false);
   const authObserverUnsubscribeRef = useRef<(() => void) | undefined>(undefined);
   const authActionRef = useRef<"sign-in" | "sign-out" | undefined>(undefined);
@@ -1007,6 +1029,8 @@ export function App() {
     lockInteractions();
     stateRef.current = undefined;
     setState(undefined);
+    setIncludeGuest(false);
+    setWelcome(false);
     setProfileOpenError("");
   };
 
@@ -1038,9 +1062,12 @@ export function App() {
 
       const base = stored ?? createInitialState(new Date());
       const current = rolloverIfNeeded(base, new Date());
-      stateRef.current = current;
+      const firstVisit = !stored && !isQaPreview;
+      setWelcome(firstVisit);
+      // No profile exists until Start. A refresh or rollover must not skip the picker.
+      stateRef.current = firstVisit ? undefined : current;
       setState(current);
-      if (!stored || current !== stored) {
+      if (!firstVisit && current !== stored) {
         try {
           await replaceReadingState(GUEST_READING_STATE_SCOPE, current);
           if (mountedRef.current && generation === authGenerationRef.current) {
@@ -1059,7 +1086,7 @@ export function App() {
 
   const activateUserProfile = async (
     user: User,
-    adoptGuestIfNew: boolean,
+    choice: Promise<SignInChoice | null> | null,
     generation: number,
     explicitSignInIntentToken?: string,
   ): Promise<void> => {
@@ -1078,6 +1105,14 @@ export function App() {
       let guestCandidate: PendingGuestAdoption | undefined;
       let storageReadSucceeded = false;
       try {
+        const selected = await choice;
+        // Give the tab with the popup time to stage its chosen plan first.
+        if (!choice && explicitSignInIntentToken) {
+          for (let i = 0; i < 20 && readExplicitSignInIntent()?.token === explicitSignInIntentToken; i++) {
+            await new Promise((resolve) => window.setTimeout(resolve, 100));
+          }
+        }
+        if (generation !== authGenerationRef.current) return;
         current = await loadReadingState(scope);
         if (
           !isQaPreview
@@ -1090,10 +1125,14 @@ export function App() {
           }
         }
         guestCandidate = await readPendingGuestAdoption(scope);
-        if (!current && !guestCandidate && adoptGuestIfNew) {
-          const guest = await loadReadingState(GUEST_READING_STATE_SCOPE)
-            ?? createInitialState(new Date());
-          guestCandidate = await stagePendingGuestAdoption(scope, guest);
+        if (!current && !guestCandidate && (choice || explicitSignInIntentToken)) {
+          if (generation !== authGenerationRef.current) return;
+          // A second tab cannot seed a blank document ahead of the popup.
+          if (selected?.uid !== user.uid) {
+            setProfileOpenError("Account setup is still pending. Finish signing in and retry to open your plan.");
+            return;
+          }
+          guestCandidate = await stagePendingGuestAdoption(scope, selected.initial);
           current = guestCandidate.state;
         } else if (!current && guestCandidate) {
           current = guestCandidate.state;
@@ -1158,12 +1197,12 @@ export function App() {
     setStorageError("");
 
     if (!user) {
-      explicitSignInRef.current = false;
+      signInChoiceRef.current = null;
       void activateGuestProfile(generation);
       return;
     }
     if (!isVerifiedGoogleAccount(user)) {
-      explicitSignInRef.current = false;
+      signInChoiceRef.current = null;
       const explicitIntent = readExplicitSignInIntent();
       if (explicitIntent) clearExplicitSignInIntent(explicitIntent.token);
       setSyncStatus("denied");
@@ -1174,11 +1213,11 @@ export function App() {
     }
 
     const explicitIntent = readExplicitSignInIntent();
-    const adoptGuestIfNew = explicitSignInRef.current || Boolean(explicitIntent);
-    explicitSignInRef.current = false;
+    const choice = signInChoiceRef.current;
+    signInChoiceRef.current = null;
     void activateUserProfile(
       user,
-      adoptGuestIfNew,
+      choice,
       generation,
       explicitIntent?.token,
     );
@@ -1323,13 +1362,14 @@ export function App() {
               Retry saved progress
             </button>
           </section>
-        ) : "Opening your next ten…"}
+        ) : "Opening your reading plan…"}
       </main>
     );
   }
 
   const navigate = (destination: View) => {
     if (view !== destination) {
+      setIncludeGuest(false);
       focusHeading.current = true;
       setView(destination);
       if (notice?.kind !== "message") setNotice(null);
@@ -1337,8 +1377,9 @@ export function App() {
     window.scrollTo(0, 0);
   };
 
-  const todayCompleted = completedCount(state.activeSession);
-  const todayAdditional = additionalCompletedCount(state.activeSession);
+  const goal = dailyGoal(state.activeSession);
+  const todayCompleted = plannedCompletedCount(state.activeSession);
+  const todayAdditional = extraCount(state.activeSession);
   const syncLabel = isQaPreview ? "QA preview"
     : reloadRequired === "setup" ? "Backup setup paused"
     : reloadRequired ? "Cloud version needs review"
@@ -1368,7 +1409,7 @@ export function App() {
       setShowEarlierAdditional(false);
       return;
     }
-    const completedAdditional = additionalCompletedCount(state.activeSession, listId);
+    const completedAdditional = extraCount(state.activeSession, listId);
     setRevealedAdditionalCounts((current) => ({
       ...current,
       [listId]: Math.max(
@@ -1380,18 +1421,25 @@ export function App() {
     setExpandedListId(listId);
   };
 
-  const updateToday = (listId: ListId, completed: boolean) => {
+  const updateToday = (listId: ListId, completed: boolean, offset: number) => {
     const current = prepareTodayMutation();
     if (!current) return;
     try {
-      const next = setCompletion(current, listId, completed);
+      if (!completed && extraCount(current.activeSession, listId)) {
+        throw new Error("Undo additional chapters first.");
+      }
+      const next = offset === 0
+        ? setCompletion(current, listId, completed)
+        : completed
+          ? completeNextAdditionalChapter(current, listId, offset)
+          : undoLastAdditionalChapter(current, listId, offset + 1);
       persistState(next);
       if (!completed && next !== current && expandedListId === listId) {
         setExpandedListId(null);
         setShowEarlierAdditional(false);
       }
     } catch (error) {
-      const additional = additionalCompletedCount(current.activeSession, listId);
+      const additional = extraCount(current.activeSession, listId);
       if (!completed && additional > 0) {
         setRevealedAdditionalCounts((revealed) => ({
           ...revealed,
@@ -1538,7 +1586,7 @@ export function App() {
     }
   };
 
-  const signIn = async () => {
+  const signIn = async (selectedGoal: number, transferGuest = false) => {
     if (isQaPreview) return;
     if (authActionRef.current || reconcilingRef.current) return;
     authActionRef.current = "sign-in";
@@ -1549,10 +1597,16 @@ export function App() {
       setSyncStatus("syncing");
       const cloud = await withCloudTimeout(loadCloudModule());
       explicitIntentToken = stageExplicitSignInIntent()?.token;
-      explicitSignInRef.current = true;
-      const user = await cloud.signInToCloud();
+      const initial = transferGuest && stateRef.current
+        ? stateRef.current
+        : createInitialState(new Date(), { rolloverHour: DEFAULT_ROLLOVER_HOUR, dailyGoal: selectedGoal });
+      setIncludeGuest(false);
+      const popup = Promise.resolve().then(() => cloud.signInToCloud());
+      const choice = popup.then((user) => ({ uid: user.uid, initial }), () => null);
+      signInChoiceRef.current = choice;
+      const user = await popup;
       if (!isVerifiedGoogleAccount(user)) {
-        explicitSignInRef.current = false;
+        signInChoiceRef.current = null;
         if (explicitIntentToken) {
           clearExplicitSignInIntent(explicitIntentToken);
         }
@@ -1564,20 +1618,20 @@ export function App() {
       // Normally the auth observer performs the profile switch. This fallback
       // recovers if the cloud module could not load during initial startup.
       if (!authObserverReadyRef.current) {
-        explicitSignInRef.current = false;
+        signInChoiceRef.current = null;
         const generation = ++authGenerationRef.current;
         cloudWriteRef.current += 1;
         localWriteRef.current += 1;
         await activateUserProfile(
           user,
-          true,
+          choice,
           generation,
           explicitIntentToken,
         );
         installCloudAccountObserver(cloud);
       }
     } catch (error) {
-      explicitSignInRef.current = false;
+      signInChoiceRef.current = null;
       if (explicitIntentToken && !accountRef.current) {
         clearExplicitSignInIntent(explicitIntentToken);
       }
@@ -1610,6 +1664,30 @@ export function App() {
       unlockInteractions();
     }
   };
+
+  if (welcome && !account) {
+    return (
+      <div className="app-shell">
+        <PlanPicker
+          busy={reconciling}
+          onStart={(selectedGoal) => {
+            if (reconcilingRef.current || accountRef.current) return;
+            persistState(createInitialState(new Date(), {
+              rolloverHour: DEFAULT_ROLLOVER_HOUR,
+              dailyGoal: selectedGoal,
+            }));
+            setWelcome(false);
+            navigate("today");
+          }}
+          onSignIn={(selectedGoal) => {
+            navigate("today");
+            void signIn(selectedGoal);
+          }}
+        />
+        {notice?.kind === "message" && <p role="alert">{notice.text}</p>}
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -1664,26 +1742,19 @@ export function App() {
                     Apple Books
                   </a>
                 </div>
-                <div className="engraving" aria-hidden="true">
-                  <svg width="0" height="0" aria-hidden="true">
-                    <filter id="grove-alpha" colorInterpolationFilters="sRGB">
-                      <feColorMatrix type="luminanceToAlpha" />
-                    </filter>
-                  </svg>
-                  <img src="./olive-grove.webp" width="1100" height="550" alt="" />
-                </div>
+                <Engraving />
               </div>
               <div
                 className="reading-progress"
                 role="progressbar"
                 aria-label="Chapters completed today"
                 aria-valuemin={0}
-                aria-valuemax={10}
+                aria-valuemax={goal}
                 aria-valuenow={todayCompleted}
-                aria-valuetext={`${todayCompleted} of 10 chapters read`}
+                aria-valuetext={`${todayCompleted} of ${goal} chapters read`}
               >
-                <ReadingProgress completed={todayCompleted} />
-                <span><strong>{todayCompleted}</strong> of 10</span>
+                <ReadingProgress goal={goal} completed={todayCompleted} />
+                <span><strong>{todayCompleted}</strong> of {goal}</span>
               </div>
             </div>
             <div className="readings">
@@ -1695,7 +1766,7 @@ export function App() {
                 expandedListId={expandedListId}
                 afterRow={(listId) => (
                   expandedListId === listId
-                  && coreCompleted(state.activeSession, listId)
+                  && state.activeSession.completedCounts[listId] >= plannedCount(state.activeSession, listId)
                 ) ? (
                   <AdditionalReadingPanel
                     session={state.activeSession}
@@ -1710,9 +1781,9 @@ export function App() {
                         [listId]: Math.min(
                           Math.max(
                             current[listId] ?? 0,
-                            initialAdditionalRevealCount(additionalCompletedCount(state.activeSession, listId)),
+                            initialAdditionalRevealCount(extraCount(state.activeSession, listId)),
                           ) + 3,
-                          MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1,
+                          MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - plannedCount(state.activeSession, listId),
                         ),
                       }));
                       setShowEarlierAdditional(false);
@@ -1730,11 +1801,11 @@ export function App() {
                   />
                 ) : null}
               />
-              {(todayCompleted === 10 || todayAdditional > 0) && (
+              {(todayCompleted === goal || todayAdditional > 0) && (
                 <div className="reading-summary" role="status" aria-live="polite">
-                  {todayCompleted === 10 && <strong>Today&apos;s ten are complete.</strong>}
+                  {todayCompleted === goal && <strong>{goal === 10 ? "Today's ten are complete." : "Today's reading is complete."}</strong>}
                   {todayAdditional > 0 && (
-                    <span>Beyond the ten · {todayAdditional} {todayAdditional === 1 ? "chapter" : "chapters"}</span>
+                    <span>{goal === 10 ? "Beyond the ten" : "Beyond the goal"} · {todayAdditional} {todayAdditional === 1 ? "chapter" : "chapters"}</span>
                   )}
                 </div>
               )}
@@ -1783,13 +1854,34 @@ export function App() {
                         <strong>{syncStatus === "denied" ? "Cloud access needs attention." : "Protect your progress"}</strong>
                         <p>Back up your reading and sync across devices.</p>
                       </div>
-                      <button className="primary-button" type="button" onClick={signIn} disabled={reconciling}>
+                      <label className="guest-transfer">
+                        <input
+                          type="checkbox"
+                          checked={includeGuest}
+                          disabled={reconciling}
+                          onChange={(event) => setIncludeGuest(event.target.checked)}
+                        />
+                        Use guest progress for a new account
+                      </label>
+                      <button className="primary-button" type="button" onClick={() => void signIn(DEFAULT_DAILY_GOAL, includeGuest)} disabled={reconciling}>
                         {reconciling && !preview ? "Checking cloud…" : "Sign in with Google"}
                       </button>
                     </>
                   )}
                 </div>
               )}
+              <GoalPreference
+                goal={state.settings.dailyGoal ?? DEFAULT_DAILY_GOAL}
+                activeGoal={goal}
+                disabled={reconciling}
+                onChange={(nextGoal) => {
+                  const current = stateRef.current;
+                  if (current && !reconcilingRef.current) {
+                    clearContinuation();
+                    persistState(setDailyGoal(rolloverIfNeeded(current, new Date()), nextGoal));
+                  }
+                }}
+              />
               <div className="setting-card preference">
                 <label htmlFor="appearance">Appearance</label>
                 <select
@@ -1872,9 +1964,9 @@ export function App() {
           <p className="restore-file">{preview.fileName}</p>
           <div className="restore-summary">
             <strong>{formatDate(preview.backup.activeSession.readingDate, true)}</strong>
-            <span>{completedCount(preview.backup.activeSession)} of 10 completed
-              {additionalCompletedCount(preview.backup.activeSession) > 0 &&
-                ` · +${additionalCompletedCount(preview.backup.activeSession)} more`}
+            <span>{plannedCompletedCount(preview.backup.activeSession)} of {dailyGoal(preview.backup.activeSession)} completed
+              {extraCount(preview.backup.activeSession) > 0 &&
+                ` · +${extraCount(preview.backup.activeSession)} more`}
             </span>
             <span>{preview.backup.history.length} {preview.backup.history.length === 1 ? "day" : "days"} in History</span>
           </div>

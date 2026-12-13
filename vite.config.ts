@@ -34,7 +34,7 @@ export default defineConfig({
       manifest: {
         name: "Horner — Next Ten",
         short_name: "Next Ten",
-        description: "Your next chapter from each of the ten Horner reading lists.",
+        description: "Read at your own pace through the ten Horner Bible reading lists.",
         theme_color: "#0d0d0d",
         background_color: "#0d0d0d",
         display: "standalone",

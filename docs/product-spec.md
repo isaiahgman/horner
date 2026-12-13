@@ -10,10 +10,18 @@ or create catch-up work because time passed.
 ## Core model
 
 - The source of truth is ten independent cursor positions, not a dated plan.
-- An active reading session contains exactly one fixed core chapter from each
-  list. Those ten chapters are the daily milestone.
-- After completing a core chapter, the reader may continue through additional
-  consecutive chapters from that same list during the same reading day.
+- On a device with no saved profile, ask how many chapters to read each day.
+  Accept whole numbers 1–100, defaulting to 10. Existing profiles keep their
+  progress. Changing the goal applies immediately on an untouched day, or on
+  the next reading day once a chapter has been checked. A changed goal starts
+  the rotation at list 1 without resetting any cursor.
+- Each full ten assigns one chapter per list. Assign the remainder to a run
+  of consecutive lists, wrapping after Acts. On a day with any reading, move
+  the start forward by that remainder at rollover. Empty days keep the same
+  start. At 2 the groups run 1–2, 3–4, 5–6, 7–8, 9–10. At 15 the double
+  assignments alternate between lists 1–5 and 6–10.
+- Finish a list's planned chapters in sequence to unlock optional consecutive
+  chapters from that list. Undo only the latest chapter within a list.
 - Marking a core or additional chapter complete records intent but does not
   replace the row under the reader's finger.
 - At the next reading-day boundary, each list advances by exactly the number
@@ -36,12 +44,12 @@ or create catch-up work because time passed.
 
 ## Primary experience
 
-The default screen shows "Today," a completed count, and ten large core rows in
+Today shows a completed count and the planned chapters in
 list order. Each row has a checkbox and linked chapter reference. Every
 chapter link opens the matching passage on ESV.org in a new tab. A separate
 Apple Books shortcut on Today opens the ESV Reader’s Bible edition. Checking a
-core row leaves all ten references in place for the entire session. The count
-and progress bar reflect the ten core chapters. Each check fills one segment.
+planned row leaves all references in place for the entire session. The count
+and progress bar reflect planned chapters. Goals above 20 use a continuous bar.
 Additional chapters have a separate total. Completion summaries appear below the list so a checkmark never
 moves the next tap target or obscures it with a notification. Both the chapter
 reference and its arrow open the passage. The checkbox and continuation
@@ -69,7 +77,7 @@ shortcut use translucent glass. They fall back to solid surfaces when the browse
 reports reduced transparency, increased contrast or lacks backdrop filters.
 The tab highlight moves only when the reader allows motion.
 
-A completed core row offers a per-list continuation control. Opening it reveals
+The final planned row of a completed list offers a continuation control. Opening it reveals
 the next three consecutive references without changing progress. Opening
 the panel brings the next available checkbox above the phone navigation.
 Showing another batch or hiding earlier chapters moves focus to the next
@@ -84,8 +92,8 @@ time; adding such a mode must keep continuation separate from the core flow.
 
 History is read-only, including the most recent day. Only Today offers
 completion controls. History lists sessions the reader actually had, shows the
-core completed count plus a separate additional count, and can reveal the ten
-core results and exact additional references. The newest 30 dated summaries
+planned count against that day's goal plus a separate additional count, and can reveal the
+planned results and exact additional references. The newest 30 dated summaries
 appear first. **Show older days** reveals the next 30, and chapter links and status
 marks load when a day is expanded. From 600 CSS pixels, the date list and
 selected reading scroll independently. History initially shows the newest
@@ -97,12 +105,12 @@ backlogs, streak pressure, missed-day warnings, charts, or productivity scores.
 Signed-out reading belongs to a guest profile. Each verified Google account has
 a separate local and cloud profile. Signing out switches the visible app back
 to the guest profile; it neither displays nor deletes the account profile. An
-explicit first sign-in may adopt guest progress only when that account has no
+explicit first sign-in with guest transfer checked may adopt guest progress only when that account has no
 existing account or cloud state.
 
 ## MVP scope
 
-1. Fixed ten-chapter core session, independent completion controls, and
+1. Flexible daily goal, sequential controls within each list, and
    optional per-list same-day continuation.
 2. Automatic, self-healing reading-day rollover.
 3. Offline, installable PWA behavior.
@@ -127,10 +135,9 @@ Bible-text API is necessary because the app stores references only.
 
 State consists of a schema version, ten cursor indexes, one active session,
 completed session history, and settings. A session stores its reading-date key,
-the exact ten core chapter IDs shown, and ten bounded contiguous completion
-counts. A count of zero means that list's core chapter is unread, one means only
-the core chapter is complete, and a larger count includes consecutive
-additional chapters. IndexedDB and its write-ahead journal partition this state
+the ten starting chapter IDs, goal and rotation, and ten contiguous completion
+counts. The number of planned chapters in each list caps its contribution
+to the progress bar. Further completions count as extras. IndexedDB and its write-ahead journal partition this state
 into one guest scope and one scope per Firebase UID. Backup import must validate
 the schema, count bounds, and timeline integrity before replacing only the
 active profile.
@@ -139,7 +146,7 @@ Cloud state is encoded into one compact, atomically replaced document containing
 the current state and bounded history. Each record is scoped to the
 authenticated user's UID by Firestore Security Rules. Only a verified Google
 identity whose UID matches `/users/{uid}` may access that document. A first
-explicit sign-in adopts guest progress when no local account or cloud state
+explicit sign-in with consent adopts guest progress when no local account or cloud state
 exists. Later sign-ins compare monotonic revisions: the newer copy wins, while
 divergent copies at the same revision require an explicit device-or-cloud
 choice. Version 1 per-session cloud records remain readable only for automatic
@@ -148,8 +155,8 @@ durable offline store.
 
 ## Acceptance criteria
 
-- With no guest, account, legacy, or cloud state, a fresh profile shows the ten
-  Day 1 references. Adopting a progressed guest profile preserves that progress
+- With no guest, account, legacy, or cloud state, a reader chooses a goal
+  and sees its Day 1 references. Adopting a progressed guest profile preserves that progress
   instead of resetting it.
 - Existing persisted progress is preserved through the profile migration and
   is not replaced by a new Day 1 state.
@@ -159,7 +166,7 @@ durable offline store.
   visible for that session and starts the next reading day at Matthew 27. An
   unchecked Job 24 remains Job 24. These chapters illustrate cursor behavior
   and are not the new-profile default.
-- The daily milestone remains 10/10 regardless of additional reading, while a
+- The default daily milestone remains 10/10 regardless of additional reading, while a
   separate total records every additional chapter.
 - Revealing a continuation group, refreshing before completing it, or tapping
   an already-handled stale control never records another chapter.
@@ -174,14 +181,14 @@ durable offline store.
 - The engine never advances a cursor solely because multiple dates elapsed.
 - Core, additional and historical chapter links use ESV.org across devices.
   The Apple Books shortcut points to the edition, without a chapter position.
-- A first explicit Google sign-in adopts guest progress only when the account
+- An opted-in first Google sign-in adopts guest progress only when the account
   has no existing local or cloud state; signing in after local data is cleared
   restores that account's cloud state instead.
 - Pending guest adoption survives an offline failure or reload. Its first cloud
   write is create-if-absent, so an existing or concurrently created account
   document wins and cannot be overwritten by guest-derived progress. Multiple
-  open tabs share a short-lived explicit-sign-in intent so none can seed Day 1
-  ahead of the initiating tab's guest adoption.
+  tabs can coordinate setup, but only the initiating popup can authorize a
+  guest transfer to the specific UID it returned.
 - Switching accounts loads a distinct UID-scoped local profile. Signing out
   hides the account profile and restores the guest profile without deleting
   either one.

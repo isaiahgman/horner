@@ -3,6 +3,8 @@ import { expect, type Page } from "@playwright/test";
 export async function openToday(page: Page, url = "/"): Promise<void> {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { level: 1, name: "Next Ten" })).toBeVisible();
+  const start = page.getByRole("button", { name: "Start reading", exact: true });
+  if (await start.isVisible()) await start.click();
   await expect(page.getByRole("checkbox")).toHaveCount(10);
   await expect(page.getByRole("checkbox", { name: "Mark read: Matthew 1" })).toBeEnabled();
 }

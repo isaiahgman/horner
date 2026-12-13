@@ -2,6 +2,8 @@ import { cursorForChapter, LIST_IDS } from "../domain/lists.js";
 import {
   DAY_ONE_STARTING_CHAPTERS,
   DEFAULT_ROLLOVER_HOUR,
+  DEFAULT_DAILY_GOAL,
+  dailyGoal,
   rebaseReadingState,
   rolloverIfNeeded,
   type ReadingState,
@@ -32,6 +34,9 @@ function isFreshLocalState(state: ReadingState): boolean {
     state.revision === 0 &&
     state.history.length === 0 &&
     state.settings.rolloverHour === DEFAULT_ROLLOVER_HOUR &&
+    (state.settings.dailyGoal ?? DEFAULT_DAILY_GOAL) === DEFAULT_DAILY_GOAL &&
+    dailyGoal(state.activeSession) === DEFAULT_DAILY_GOAL &&
+    !state.activeSession.startList &&
     state.settings.preferredBibleUrl === undefined &&
     LIST_IDS.every((listId) =>
       state.activeSession.completedCounts[listId] === 0 &&

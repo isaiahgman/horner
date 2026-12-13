@@ -11,7 +11,9 @@ import {
   completeNextAdditionalChapter,
   createInitialState,
   createSession,
+  CURRENT_SCHEMA_VERSION,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
+  MAX_DAILY_GOAL,
   rolloverIfNeeded,
   setCompletion,
   setReadingSettings,
@@ -23,6 +25,8 @@ interface MutableSession {
   readingDate: string;
   chapters: ListRecord<ChapterId>;
   completedCounts: ListRecord<number>;
+  goal?: unknown;
+  startList?: unknown;
 }
 
 interface LegacyMutableSession {
@@ -40,6 +44,7 @@ interface MutableBackup {
   settings: {
     rolloverHour: unknown;
     preferredBibleUrl?: unknown;
+    dailyGoal?: unknown;
   };
 }
 
@@ -113,7 +118,7 @@ describe("backup validation", () => {
 
     const migrated = parseValue(legacy);
     expect(migrated).toEqual(state);
-    expect(migrated.version).toBe(2);
+    expect(migrated.version).toBe(CURRENT_SCHEMA_VERSION);
     expect(migrated.revision).toBe(state.revision);
     expect(migrated.history[0]?.completedCounts.gospels).toBe(1);
     expect(migrated.history[0]?.completedCounts.acts).toBe(0);
@@ -128,8 +133,83 @@ describe("backup validation", () => {
     expect(() => parseValue(legacy)).toThrow(/invalid data for gospels/);
 
     const unsupported = mutableBackup(createInitialState(AUGUST_3));
-    unsupported.version = 3;
+    unsupported.version = CURRENT_SCHEMA_VERSION + 1;
     expect(() => parseValue(unsupported)).toThrow(/unsupported schema version/);
+  });
+
+  it("migrates version 2 counts and cursors with no change to progress or revision", () => {
+    const read = setCompletion(createInitialState(AUGUST_3), "gospels", true);
+    const state = rolloverIfNeeded(completeNextAdditionalChapter(read, "gospels"), AUGUST_4);
+    const backup = mutableBackup(state);
+    backup.version = 2;
+    expect(parseValue(backup)).toStrictEqual(state);
+    backup.activeSession.completedCounts.gospels = -1;
+    expect(() => parseValue(backup)).toThrow(/invalid completed count/);
+  });
+
+  it("rejects custom plans mislabeled as a legacy format", () => {
+    const v1 = legacyBackup(createInitialState(AUGUST_3));
+    v1.settings.dailyGoal = 4;
+    expect(() => parseValue(v1)).toThrow(/unsupported by its schema/);
+    const v2 = mutableBackup(stateWithTwoHistorySessions());
+    v2.version = 2;
+    v2.history[0]!.goal = 4;
+    expect(() => parseValue(v2)).toThrow(/unsupported by its schema/);
+  });
+
+  it("omits explicit defaults from sessions and settings on normalization", () => {
+    const state = stateWithTwoHistorySessions();
+    const backup = mutableBackup(state);
+    backup.settings.dailyGoal = 10;
+    for (const session of [...backup.history, backup.activeSession]) {
+      session.goal = 10;
+      session.startList = 0;
+    }
+    expect(parseValue(backup)).toStrictEqual(state);
+  });
+
+  it("keeps a rotated plan and a pending goal distinct through restore and rollover", () => {
+    const initial = createInitialState(AUGUST_3, {
+      rolloverHour: 4, dailyGoal: 9, preferredBibleUrl: "https://example.com/read",
+    });
+    const rotated = rolloverIfNeeded(setCompletion(initial, "gospels", true), AUGUST_4);
+    const read = setCompletion(rotated, "acts", true);
+    const pending = setReadingSettings(read, { ...read.settings, dailyGoal: MAX_DAILY_GOAL });
+    const restored = parseBackupJson(serializeBackup(pending), AUGUST_4);
+    expect(serializeBackup(restored)).toBe(serializeBackup(pending));
+    expect(restored.activeSession).toMatchObject({ goal: 9, startList: 9 });
+    // Undoing today's only check doesn't cancel the already scheduled change.
+    const undone = setCompletion(restored, "acts", false);
+    expect(parseBackupJson(serializeBackup(undone), AUGUST_4)).toStrictEqual(undone);
+    const next = rolloverIfNeeded(restored, AUGUST_5);
+    expect(next.activeSession.goal).toBe(MAX_DAILY_GOAL);
+    expect(next.history.at(-1)).toEqual(restored.activeSession);
+    expect(parseBackupJson(serializeBackup(next), AUGUST_5)).toStrictEqual(next);
+  });
+
+  it.each([0, -1, 1.5, MAX_DAILY_GOAL + 1, "3", null])("rejects invalid goal %j", (goal) => {
+    const backup = mutableBackup(stateWithTwoHistorySessions());
+    backup.settings.dailyGoal = goal;
+    expect(() => parseValue(backup)).toThrow(/invalid daily goal/);
+    delete backup.settings.dailyGoal;
+    backup.history[0]!.goal = goal;
+    expect(() => parseValue(backup)).toThrow(/History session 1 has an invalid daily goal/);
+  });
+
+  it.each([-1, 1.5, 10, "0", null])("rejects invalid starting list %j", (startList) => {
+    const backup = mutableBackup(createInitialState(AUGUST_3));
+    backup.activeSession.startList = startList;
+    expect(() => parseValue(backup)).toThrow(/invalid starting list/);
+  });
+
+  it("rejects hidden completions outside the active or historical plan", () => {
+    const active = mutableBackup(createInitialState(AUGUST_3, { rolloverHour: 4, dailyGoal: 1 }));
+    active.activeSession.startList = 9;
+    active.activeSession.completedCounts.gospels = 1;
+    expect(() => parseValue(active)).toThrow(/unscheduled list gospels/);
+    const archived = mutableBackup(stateWithTwoHistorySessions());
+    archived.history[1]!.goal = 1;
+    expect(() => parseValue(archived)).toThrow(/unscheduled list acts/);
   });
 
   it.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1, "4", null])(

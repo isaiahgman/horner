@@ -71,7 +71,7 @@ for (const action of ["import", "reset"] as const) {
     await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
     await page.getByRole("button", { name: "Settings" }).click();
     await expect.poll(() => page.evaluate(() =>
-      localStorage.getItem("horner-next-ten-pending-v4:guest"),
+      localStorage.getItem("horner-next-ten-pending-v5:guest"),
     )).toBeNull();
 
     // Reject just the replacement. Ordinary saves and reload recovery still
@@ -79,7 +79,7 @@ for (const action of ["import", "reset"] as const) {
     await page.evaluate(() => {
       const put = IDBObjectStore.prototype.put;
       IDBObjectStore.prototype.put = function (value, key) {
-        if (this.name === "appState" && value?.id === "guest") {
+        if (this.name === "appStateV3" && value?.id === "guest") {
           IDBObjectStore.prototype.put = put;
           throw new DOMException("Synthetic replacement failure", "QuotaExceededError");
         }

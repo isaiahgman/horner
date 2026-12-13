@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Transaction } from "dexie";
 
 import { localStorageNamespace } from "../qa-preview.js";
 
@@ -17,8 +17,9 @@ export type ReadingStateScope =
 
 const USER_SCOPE_PREFIX = "user:";
 const FIREBASE_UID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const PENDING_STATE_PREFIX = `${localStorageNamespace}horner-next-ten-pending-v4:`;
-const PREVIOUS_PENDING_STATE_PREFIX = `${localStorageNamespace}horner-next-ten-pending-v3:`;
+const PENDING_STATE_PREFIX = `${localStorageNamespace}horner-next-ten-pending-v5:`;
+const COUNT_PENDING_STATE_PREFIX = `${localStorageNamespace}horner-next-ten-pending-v4:`;
+const MASK_PENDING_STATE_PREFIX = `${localStorageNamespace}horner-next-ten-pending-v3:`;
 const LEGACY_PENDING_STATE_KEY = `${localStorageNamespace}horner-next-ten-pending-v2`;
 const LEGACY_STATE_ID = "primary";
 const PENDING_GUEST_ADOPTION_PREFIX = "pending-guest-adoption:";
@@ -64,19 +65,31 @@ interface LegacySnapshot extends LegacyReadingState {
   readonly pendingValue: string | null | undefined;
 }
 
+// Dexie can reopen a newer database after VersionError and even recreate a
+// missing table. A version bump alone therefore cannot isolate old writers.
+// Move every key (including claims and adoptions) verbatim, then replace the
+// old records with unsupported-version markers so an old app won't start a
+// blank profile. All operations share one atomic IndexedDB upgrade transaction.
+async function migrateProfiles(transaction: Transaction): Promise<void> {
+  const previous = transaction.table<StoredState>("appState");
+  const records = await previous.toArray();
+  if (records.length) await transaction.table("appStateV3").bulkAdd(records);
+  const ids = new Set(records.map(({ id }) => id));
+  ids.add(GUEST_READING_STATE_SCOPE);
+  await transaction.table("appState").bulkPut(
+    Array.from(ids, (id) => ({ id, state: { version: CURRENT_SCHEMA_VERSION } })),
+  );
+}
+
 class HornerDatabase extends Dexie {
-  appState!: EntityTable<StoredState, "id">;
+  appStateV3!: EntityTable<StoredState, "id">;
 
   constructor() {
     super(`${localStorageNamespace}horner-next-ten`);
-    // The primary key was already an unqualified string in version 1, so
-    // scoped IDs share the existing store without a schema change.
     this.version(1).stores({ appState: "id" });
-    // Keep the store shape unchanged, but advance the physical database
-    // version as a mixed-client barrier. Once this upgrade opens, an older app
-    // that only knows version 1 cannot reopen IndexedDB and overwrite the
-    // current-domain record after an additional-chapter write.
     this.version(2).stores({ appState: "id" });
+    this.version(3).stores({ appStateV3: "id" }).upgrade(migrateProfiles);
+    this.on("populate", migrateProfiles);
   }
 }
 
@@ -308,7 +321,7 @@ function decodePendingValue(value: string | null | undefined): ReadingState | un
 
 interface PendingStateSnapshot {
   readonly key: string;
-  readonly priority: number;
+  readonly domainVersion: number;
   readonly state: ReadingState;
   readonly storage: Storage;
   readonly storedValue: string;
@@ -318,7 +331,7 @@ function readPendingStateSnapshot(
   scope: ReadingStateScope,
   storage: Storage,
   prefix: string,
-  priority: number,
+  domainVersion: number,
 ): PendingStateSnapshot | undefined {
   const key = pendingStateKey(scope, prefix);
   let storedValue: string | null;
@@ -334,20 +347,16 @@ function readPendingStateSnapshot(
     removeStorageValueIfUnchanged(storage, key, storedValue);
     return undefined;
   }
-  return { key, priority, state, storage, storedValue };
+  return { key, domainVersion, state, storage, storedValue };
 }
 
 function readPendingStateSnapshots(scope: ReadingStateScope): PendingStateSnapshot[] {
   const storage = pendingStorage();
   if (!storage) return [];
   return [
-    readPendingStateSnapshot(
-      scope,
-      storage,
-      PREVIOUS_PENDING_STATE_PREFIX,
-      0,
-    ),
-    readPendingStateSnapshot(scope, storage, PENDING_STATE_PREFIX, 1),
+    readPendingStateSnapshot(scope, storage, MASK_PENDING_STATE_PREFIX, 1),
+    readPendingStateSnapshot(scope, storage, COUNT_PENDING_STATE_PREFIX, 2),
+    readPendingStateSnapshot(scope, storage, PENDING_STATE_PREFIX, CURRENT_SCHEMA_VERSION),
   ].filter((snapshot): snapshot is PendingStateSnapshot => snapshot !== undefined);
 }
 
@@ -355,13 +364,12 @@ function latestPendingState(
   snapshots: readonly PendingStateSnapshot[],
 ): PendingStateSnapshot | undefined {
   // Revision remains authoritative across journal formats. On an equal
-  // revision, prefer v4 because it can represent additional completed
-  // chapters that the previous v3 journal format could not preserve.
+  // revision, prefer the format that preserves the most plan information.
   return snapshots.reduce<PendingStateSnapshot | undefined>((latest, snapshot) => {
     if (!latest || snapshot.state.revision > latest.state.revision) return snapshot;
     if (
       snapshot.state.revision === latest.state.revision &&
-      snapshot.priority > latest.priority
+      snapshot.domainVersion > latest.domainVersion
     ) return snapshot;
     return latest;
   }, undefined);
@@ -377,7 +385,7 @@ function stagePendingState(
   try {
     const storedValue = JSON.stringify(encodeCloudCurrent(state));
     storage.setItem(key, storedValue);
-    return { key, priority: 1, state, storage, storedValue };
+    return { key, domainVersion: CURRENT_SCHEMA_VERSION, state, storage, storedValue };
   } catch {
     // The compact journal stays under 850 kB by design, but a browser may
     // still disable synchronous storage. The IndexedDB write continues.
@@ -401,37 +409,9 @@ function clearSupersededPendingStates(
   for (const snapshot of snapshots) {
     if (snapshot.state.revision <= durableRevision) {
       // The snapshot carries the exact serialized value that was read. A
-      // concurrent tab that replaces either journal key is never cleared.
+      // concurrent tab that replaces a journal key is never cleared.
       clearPendingStateSnapshot(snapshot);
     }
-  }
-}
-
-function stateNeedsDomainMigration(value: unknown): boolean {
-  return typeof value === "object"
-    && value !== null
-    && !Array.isArray(value)
-    && (value as { readonly version?: unknown }).version !== CURRENT_SCHEMA_VERSION;
-}
-
-function stateUsesCurrentDomainSchema(value: unknown): boolean {
-  return typeof value === "object"
-    && value !== null
-    && !Array.isArray(value)
-    && (value as { readonly version?: unknown }).version === CURRENT_SCHEMA_VERSION;
-}
-
-function currentPendingStateSnapshots(
-  snapshots: readonly PendingStateSnapshot[],
-): PendingStateSnapshot[] {
-  return snapshots.filter((snapshot) => snapshot.priority > 0);
-}
-
-function clearLegacyPendingStateSnapshots(
-  snapshots: readonly PendingStateSnapshot[],
-): void {
-  for (const snapshot of snapshots) {
-    if (snapshot.priority === 0) clearPendingStateSnapshot(snapshot);
   }
 }
 
@@ -440,57 +420,50 @@ export async function loadReadingState(
 ): Promise<ReadingState | undefined> {
   assertReadingStateScope(scope);
   const pendingSnapshots = readPendingStateSnapshots(scope);
-  let storedState: ReadingState | undefined;
-  let storedNeedsMigration = false;
-  let storedUsesCurrentSchema = false;
+  let stored: StoredState | undefined;
   try {
-    const stored = await withTimeout(
-      database.appState.get(scope),
+    stored = await withTimeout(
+      database.appStateV3.get(scope),
       "Opening device storage",
     );
-    if (stored) {
-      storedNeedsMigration = stateNeedsDomainMigration(stored.state);
-      storedUsesCurrentSchema = stateUsesCurrentDomainSchema(stored.state);
-      storedState = normalizeReadingState(stored.state);
-    }
   } catch (error) {
-    const recoverableSnapshots = storedUsesCurrentSchema
-      ? currentPendingStateSnapshots(pendingSnapshots)
-      : pendingSnapshots;
-    if (storedUsesCurrentSchema) {
-      clearLegacyPendingStateSnapshots(pendingSnapshots);
-    }
-    const recoverable = latestPendingState(recoverableSnapshots);
-    if (recoverable) return recoverable.state;
+    // A failed read cannot establish that an older journal is still safe.
+    // Leave it in place for Retry. Only the current journal can recover now.
+    const current = pendingSnapshots.find(
+      (snapshot) => snapshot.domainVersion === CURRENT_SCHEMA_VERSION,
+    );
+    if (current) return current.state;
     throw error;
   }
 
-  // Opening the physical version-2 database blocks an old version-1 client
-  // from writing IndexedDB again. Its legacy localStorage journal may still be
-  // present, so once IndexedDB itself is current, ignore and CAS-clear every
-  // observed v3-prefix value regardless of its claimed revision.
-  const eligiblePendingSnapshots = storedUsesCurrentSchema
-    ? currentPendingStateSnapshots(pendingSnapshots)
-    : pendingSnapshots;
-  if (storedUsesCurrentSchema) {
-    clearLegacyPendingStateSnapshots(pendingSnapshots);
-  }
-  const pending = latestPendingState(eligiblePendingSnapshots);
-  const pendingSupersedesStored = pending !== undefined && (
-    !storedState
-    || pending.state.revision > storedState.revision
-    || (
-      pending.state.revision === storedState.revision
-      // A v4 journal is the synchronous source for a possibly interrupted
-      // current-format write. Domain-v1 IndexedDB still permits equal-revision
-      // recovery from either journal while it is being migrated.
-      && (pending.priority > 0 || storedNeedsMigration)
+  const storedVersion = stored ? stored.state?.version : 0;
+  if (
+    stored && (
+      !Number.isInteger(storedVersion) ||
+      storedVersion < 1 ||
+      storedVersion > CURRENT_SCHEMA_VERSION
     )
-  );
-  if (pending && pendingSupersedesStored) {
+  ) {
+    throw new Error("Unsupported device progress version");
+  }
+  // A stale old tab can still publish a higher-revision journal. A v1 mask
+  // would erase v2 counts, and either old format would erase a v3 plan.
+  const pending = latestPendingState(pendingSnapshots.filter((snapshot) => {
+    if (snapshot.domainVersion >= storedVersion) return true;
+    clearPendingStateSnapshot(snapshot);
+    return false;
+  }));
+  let storedState: ReadingState | undefined;
+  try {
+    if (stored) storedState = normalizeReadingState(stored.state);
+  } catch (error) {
+    if (pending) return pending.state;
+    throw error;
+  }
+  if (pending && (!storedState || pending.state.revision >= storedState.revision)) {
     try {
       await withTimeout(
-        database.appState.put({ id: scope, state: pending.state }),
+        database.appStateV3.put({ id: scope, state: pending.state }),
         "Recovering pending progress",
       );
       clearSupersededPendingStates(pendingSnapshots, pending.state.revision);
@@ -501,11 +474,11 @@ export async function loadReadingState(
   }
 
   for (const snapshot of pendingSnapshots) clearPendingStateSnapshot(snapshot);
-  if (storedState && storedNeedsMigration) {
+  if (storedState && storedVersion !== CURRENT_SCHEMA_VERSION) {
     const migrationJournal = stagePendingState(scope, storedState);
     try {
       await withTimeout(
-        database.appState.put({ id: scope, state: storedState }),
+        database.appStateV3.put({ id: scope, state: storedState }),
         "Migrating device progress",
       );
       clearPendingStateSnapshot(migrationJournal);
@@ -528,7 +501,7 @@ export async function saveReadingState(
   const earlierPending = readPendingStateSnapshots(scope);
   const pending = stagePendingState(scope, state);
   await withTimeout(
-    database.appState.put({ id: scope, state }),
+    database.appStateV3.put({ id: scope, state }),
     "Saving device progress",
   );
   clearPendingStateSnapshot(pending);
@@ -545,7 +518,7 @@ export async function replaceReadingState(
   const earlierPending = readPendingStateSnapshots(scope);
   const pending = stagePendingState(scope, state);
   await withTimeout(
-    database.appState.put({ id: scope, state }),
+    database.appStateV3.put({ id: scope, state }),
     "Replacing device progress",
   );
   clearPendingStateSnapshot(pending);
@@ -562,7 +535,7 @@ export async function commitReadingReplacement(
   // would replay a rejected change on the next launch. A timeout cannot cancel
   // a pending put, so wait for IndexedDB's actual outcome before reporting it.
   const earlierPending = readPendingStateSnapshots(scope);
-  await database.appState.put({ id: scope, state });
+  await database.appStateV3.put({ id: scope, state });
   clearSupersededPendingStates(earlierPending, state.revision);
 }
 
@@ -582,7 +555,7 @@ export async function stagePendingGuestAdoption(
     claimToken: createClaimToken(),
   };
   await withTimeout(
-    database.appState.put({
+    database.appStateV3.put({
       id,
       state: candidate.state,
       kind: PENDING_GUEST_ADOPTION_KIND,
@@ -598,7 +571,7 @@ export async function readPendingGuestAdoption(
   scope: UserReadingStateScope,
 ): Promise<PendingGuestAdoption | undefined> {
   const stored = await withTimeout(
-    database.appState.get(pendingGuestAdoptionId(scope)),
+    database.appStateV3.get(pendingGuestAdoptionId(scope)),
     "Opening pending guest adoption",
   );
   if (!stored) return undefined;
@@ -627,13 +600,13 @@ export async function clearPendingGuestAdoption(
   assertClaimToken(expectedClaimToken);
   let cleared = false;
   await withTimeout(
-    database.transaction("rw", database.appState, async () => {
-      const stored = await database.appState.get(id);
+    database.transaction("rw", database.appStateV3, async () => {
+      const stored = await database.appStateV3.get(id);
       if (!stored || stored.claimToken !== expectedClaimToken) return;
       if (stored.kind !== PENDING_GUEST_ADOPTION_KIND) {
         throw new Error("Pending guest adoption is invalid");
       }
-      await database.appState.delete(id);
+      await database.appStateV3.delete(id);
       cleared = true;
     }),
     "Clearing pending guest adoption",
@@ -667,7 +640,7 @@ function legacyClaimToken(
 async function readLegacySnapshot(): Promise<LegacySnapshot | undefined> {
   const pending = readLegacyPendingValue();
   const stored = await withTimeout(
-    database.appState.get(LEGACY_STATE_ID),
+    database.appStateV3.get(LEGACY_STATE_ID),
     "Opening legacy device storage",
   );
   const pendingState = decodePendingValue(pending.value);
@@ -724,14 +697,14 @@ export async function claimLegacyReadingState(
   let claimed = false;
   let claimJournal: PendingStateSnapshot | undefined;
   await withTimeout(
-    database.transaction("rw", database.appState, async () => {
-      const stored = await database.appState.get(LEGACY_STATE_ID);
+    database.transaction("rw", database.appStateV3, async () => {
+      const stored = await database.appStateV3.get(LEGACY_STATE_ID);
       const pending = readLegacyPendingValue();
       if (legacyClaimToken(stored, pending.value) !== claimToken) return;
 
       claimJournal = stagePendingState(scope, snapshot.state);
-      await database.appState.put({ id: scope, state: snapshot.state });
-      await database.appState.delete(LEGACY_STATE_ID);
+      await database.appStateV3.put({ id: scope, state: snapshot.state });
+      await database.appStateV3.delete(LEGACY_STATE_ID);
       claimed = true;
     }),
     "Claiming legacy device progress",
