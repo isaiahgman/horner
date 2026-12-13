@@ -171,9 +171,59 @@ describe("account changes during guest-adoption reconciliation", () => {
     expect(harness.stateUpdates.slice(updates)
       .filter(({ initial }) => initial === undefined || initial === "local")).toEqual([]);
     expect(harness.clearAdoption).toHaveBeenCalledExactlyOnceWith(SCOPE_A, pendingA.claimToken);
-    expect(harness.refs.map(({ current }) => current)).toContainEqual({
-      scope: SCOPE_B,
-      claimToken: pendingB.claimToken,
-    });
+    // Removing B's claim in a second tab must stop the retry before any
+    // server read. That proves A's late cleanup left B's guard intact.
+    harness.readAdoption.mockResolvedValue(undefined);
+    harness.loadCloud.mockClear();
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.readAdoption).toHaveBeenLastCalledWith(SCOPE_B);
+    expect(harness.stateUpdates).toContainEqual({ initial: undefined, value: "setup" });
+    expect(harness.loadCloud).not.toHaveBeenCalled();
+  });
+});
+
+describe("profile identity across asynchronous account changes", () => {
+  it.each([USER_A, USER_B])("drops the old cloud read after waiting for writes across an auth event for %j", async (next) => {
+    const { waitForCloudWrites } = await import("./data/cloud.js");
+    const pending = deferred();
+    vi.mocked(waitForCloudWrites).mockReturnValueOnce(pending.promise);
+    const local = createInitialState(NOW);
+    harness.load.mockResolvedValue(local);
+    harness.loadCloud.mockResolvedValue({ state: local, needsMigration: false });
+
+    const changeAccount = await mountApp();
+    changeAccount(USER_A);
+    await vi.waitFor(() => expect(waitForCloudWrites).toHaveBeenCalledTimes(1));
+    changeAccount(next);
+    await vi.waitFor(() => expect(harness.loadCloud).toHaveBeenCalledWith(next.uid));
+    pending.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.loadCloud).toHaveBeenCalledTimes(1);
+    expect(harness.replace).toHaveBeenCalledTimes(1);
+    expect(harness.saveCloud).not.toHaveBeenCalled();
+  });
+
+  it("does not reread a competing create for an account that signed out", async () => {
+    const result = deferred<boolean>();
+    const local = createInitialState(NOW);
+    const pending = { state: local, claimToken: "a".repeat(32) };
+    harness.load.mockResolvedValue(local);
+    harness.readAdoption.mockResolvedValue(pending);
+    harness.loadCloud.mockResolvedValue(undefined);
+    harness.createCloud.mockReturnValue(result.promise);
+
+    const changeAccount = await mountApp();
+    changeAccount(USER_A);
+    await vi.waitFor(() => expect(harness.createCloud).toHaveBeenCalledTimes(1));
+    changeAccount(null);
+    await vi.waitFor(() => expect(harness.load).toHaveBeenCalledWith("guest"));
+    result.resolve(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.loadCloud).toHaveBeenCalledTimes(1);
+    expect(harness.clearAdoption).not.toHaveBeenCalled();
+    expect(harness.saveCloud).not.toHaveBeenCalled();
   });
 });

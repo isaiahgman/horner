@@ -4,6 +4,11 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
   base: "./",
+  define: {
+    "import.meta.env.VITE_BUILD_SHA": JSON.stringify(
+      /^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA ?? "") ? process.env.GITHUB_SHA : "",
+    ),
+  },
   build: {
     // Keep Vite 7's production syntax floor, including iOS/Safari 16.0.
     // Vite 8's default baseline would otherwise raise Safari to 16.4.

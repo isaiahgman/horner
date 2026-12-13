@@ -28,6 +28,11 @@ test("synthetic guest preview makes no external requests across reading and relo
   await expect(page.getByRole("button", { name: "Import JSON backup" })).toHaveCount(0);
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
   await expect(page.getByText("Synthetic QA preview.", { exact: true })).toBeVisible();
+  await page.getByText("Diagnostics", { exact: true }).click();
+  const diagnostics = page.locator("details.diagnostics");
+  await expect(diagnostics).toContainText(metadata.commit.slice(0, 12));
+  await expect(diagnostics).toContainText("Off");
+  await expect(diagnostics.locator("time")).toHaveCount(0);
   await page.getByLabel("Reading day begins").selectOption("3");
   await page.evaluate(() => {
     window.dispatchEvent(new Event("focus"));

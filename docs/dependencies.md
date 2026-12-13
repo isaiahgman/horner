@@ -7,6 +7,7 @@ Includes type and lazy imports under `src`. See the [audit](architecture-audit.m
 graph LR
   m_App_tsx["App.tsx"]
   m_AppearanceSlider_tsx["AppearanceSlider.tsx"]
+  m_Diagnostics_tsx["Diagnostics.tsx"]
   m_Engraving_tsx["Engraving.tsx"]
   m_HistoryView_tsx["HistoryView.tsx"]
   m_PlanPicker_tsx["PlanPicker.tsx"]
@@ -22,6 +23,7 @@ graph LR
   m_data_cloud_ts["data/cloud.ts"]
   m_data_database_ts["data/database.ts"]
   m_data_device_journal_ts["data/device-journal.ts"]
+  m_data_profile_ts["data/profile.ts"]
   m_data_reconcile_ts["data/reconcile.ts"]
   m_domain_backup_ts["domain/backup.ts"]
   m_domain_bible_links_ts["domain/bible-links.ts"]
@@ -31,7 +33,9 @@ graph LR
   m_pwa_updates_ts["pwa-updates.ts"]
   m_qa_preview_ts["qa-preview.ts"]
   m_reading_format_ts["reading-format.ts"]
+  m_sync_status_ts["sync-status.ts"]
   m_App_tsx --> m_AppearanceSlider_tsx
+  m_App_tsx --> m_Diagnostics_tsx
   m_App_tsx --> m_HistoryView_tsx
   m_App_tsx --> m_PlanPicker_tsx
   m_App_tsx --> m_RecoveryView_tsx
@@ -43,13 +47,17 @@ graph LR
   m_App_tsx --> m_data_cloud_refresh_events_ts
   m_App_tsx --> m_data_cloud_ts
   m_App_tsx --> m_data_database_ts
+  m_App_tsx --> m_data_profile_ts
   m_App_tsx --> m_data_reconcile_ts
   m_App_tsx --> m_domain_backup_ts
   m_App_tsx --> m_domain_lists_ts
   m_App_tsx --> m_domain_state_ts
   m_App_tsx --> m_qa_preview_ts
   m_App_tsx --> m_reading_format_ts
+  m_App_tsx --> m_sync_status_ts
   m_AppearanceSlider_tsx --> m_appearance_ts
+  m_Diagnostics_tsx --> m_qa_preview_ts
+  m_Diagnostics_tsx --> m_sync_status_ts
   m_HistoryView_tsx --> m_ReadingRows_tsx
   m_HistoryView_tsx --> m_domain_lists_ts
   m_HistoryView_tsx --> m_domain_state_ts
@@ -89,6 +97,9 @@ graph LR
   m_data_database_ts --> m_qa_preview_ts
   m_data_device_journal_ts --> m_data_cloud_codec_ts
   m_data_device_journal_ts --> m_domain_state_ts
+  m_data_profile_ts --> m_data_cloud_config_ts
+  m_data_profile_ts --> m_data_database_ts
+  m_data_profile_ts --> m_domain_state_ts
   m_data_reconcile_ts --> m_domain_lists_ts
   m_data_reconcile_ts --> m_domain_state_ts
   m_domain_backup_ts --> m_domain_lists_ts

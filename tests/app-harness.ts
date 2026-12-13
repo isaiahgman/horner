@@ -8,7 +8,6 @@ import type { CloudAccount } from "../src/data/cloud-config.js";
 const harness = vi.hoisted(() => ({
   effects: [] as EffectCallback[],
   stateUpdates: [] as Array<{ initial: unknown; value: unknown }>,
-  refs: [] as Array<{ current: unknown }>,
   observe: vi.fn(),
   load: vi.fn(),
   replace: vi.fn(),
@@ -35,11 +34,6 @@ vi.mock("react", async (importOriginal) => {
         harness.stateUpdates.push({ initial, value: next });
         setValue(next);
       }];
-    },
-    useRef: (initial: unknown) => {
-      const ref = react.useRef(initial);
-      harness.refs.push(ref);
-      return ref;
     },
   };
 });
@@ -98,7 +92,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   harness.effects.length = 0;
   harness.stateUpdates.length = 0;
-  harness.refs.length = 0;
   const windowTarget = new EventTarget();
   Object.assign(windowTarget, {
     setTimeout, clearTimeout, setInterval, clearInterval,
