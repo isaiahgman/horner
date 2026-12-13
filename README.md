@@ -48,6 +48,8 @@ Tap **Read** there if prompted and use the book’s contents to find the chapter
 - Signed-in sync checks Firestore on authentication, focus/resume, and reconnect.
   The newer revision wins; different copies at the same revision require your
   choice. Avoid editing the same account on two offline devices at once.
+- If another tab saves first, select **Reload** to reopen that progress,
+  then retry your change. Refresh all open tabs after updating the app.
 - Clearing browser data removes the local copy. Successfully synced progress
   can be restored by signing in with the same Google account. Guest-only or
   unsynced changes can be lost. Export JSON for an independent backup. Review

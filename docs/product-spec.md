@@ -211,9 +211,13 @@ durable offline store.
 - Returning to a signed-in computer checks the server before allowing another
   reading mutation; newer phone progress replaces its older device copy, and a
   date rollover alone cannot make the older copy win.
-- Rapid taps persist in invocation order in the active IndexedDB profile. When
-  online they are submitted immediately; when offline, later reconciliation
-  uploads the newer durable local revision.
+- Rapid taps render immediately and persist in invocation order. When
+  online, each successful local save goes to the signed-in account. Offline
+  changes upload on later reconciliation. A failed local write warns the
+  reader and leaves cloud backup pending until a successful retry.
+- If a second tab has already changed this profile, prompt the reader to
+  reload and try again. A stale edit, import, reset or account setup must
+  never replace the newer local record or upload its stale copy.
 - A reading mutation at or after a newly reached reading-day boundary first
   rolls the session forward and does not apply a stale control from the prior
   screen to a different chapter.

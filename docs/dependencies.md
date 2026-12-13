@@ -12,6 +12,7 @@ graph LR
   m_ReadingRows_tsx["ReadingRows.tsx"]
   m_StoragePreference_tsx["StoragePreference.tsx"]
   m_TodayView_tsx["TodayView.tsx"]
+  m_WelcomeAppearance_tsx["WelcomeAppearance.tsx"]
   m_appearance_ts["appearance.ts"]
   m_data_cloud_codec_ts["data/cloud-codec.ts"]
   m_data_cloud_config_ts["data/cloud-config.ts"]
@@ -50,6 +51,7 @@ graph LR
   m_HistoryView_tsx --> m_domain_state_ts
   m_HistoryView_tsx --> m_reading_format_ts
   m_PlanPicker_tsx --> m_Engraving_tsx
+  m_PlanPicker_tsx --> m_WelcomeAppearance_tsx
   m_PlanPicker_tsx --> m_domain_lists_ts
   m_PlanPicker_tsx --> m_domain_state_ts
   m_PlanPicker_tsx --> m_qa_preview_ts
@@ -61,6 +63,7 @@ graph LR
   m_TodayView_tsx --> m_domain_lists_ts
   m_TodayView_tsx --> m_domain_state_ts
   m_TodayView_tsx --> m_reading_format_ts
+  m_WelcomeAppearance_tsx --> m_appearance_ts
   m_appearance_ts --> m_qa_preview_ts
   m_data_cloud_codec_ts --> m_domain_backup_ts
   m_data_cloud_codec_ts --> m_domain_lists_ts

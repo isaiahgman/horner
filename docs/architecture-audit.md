@@ -1,6 +1,6 @@
 # Horner architecture audit
 
-Baseline [9e437d0](https://github.com/isaiahgman/horner/commit/9e437d0) ·
+Baseline [da6cea1](https://github.com/isaiahgman/horner/commit/da6cea1) ·
 [Current module map](architecture.md#system-shape) ·
 [Current dependency diagram](dependencies.md) ·
 [Original diagram](#original-dependency-diagram)
@@ -31,10 +31,10 @@ Large changes require coordination across durable stores or clients.
 | --- | --- | --- | --- |
 | High | A stale reconnect could upload guest progress after a second tab cleared the claim at the initial checkout (9151c8d). | Medium | Reproduced both cleared and replaced claims. PR 45 independently added the guard upstream. Preserve it and test both cases plus unchanged recovery through a transient metadata failure. |
 | High | App selected first vs later planned rows with different commands. Test-only totals subtracted one chapter per list. At goal 15 the second Matthew could be mistaken for an extra. | Small | Move planned completion into the engine. Guard extra append/undo at the full assignment, remove obsolete private helpers and share goal and rotation range checks across decoders and input. |
-| High | Profile and marker reads, journal writes and scoped puts span different stores. Several tabs can still start or write concurrently. | Large | Residual risk. See the first follow-up below. A token check alone cannot serialize tabs. |
-| Medium | `App.tsx` mixed reading layout, focus, history and persistence. History needed a render callback from App. | Medium | Extract Today, chapter rows and shared formatting. History renders its own details. Keep the continuation hook above conditional tabs. No layout, CSS or stored format changes. |
+| High | Two tabs could overwrite progress with a stale tap, confirmed reset or delayed account setup. Revision checks miss divergent edits of equal revision. | Large | Reproduced with shared browser storage. Compare profile version and setup claim in one IndexedDB transaction, guard crash recovery and submit only accepted changes. Pause a losing tab for reload. |
+| Medium | `App.tsx` mixed reading layout, focus, history and persistence. History needed a render callback from App. | Medium | Extract Today, chapter rows and shared formatting. History renders its own details. Keep the continuation hook above conditional tabs. The view extraction preserves layout, CSS and the reading schema. |
 | Medium | App and reconciliation both selected a winner. Equal copies could serialize 10,000 sessions twice. The QA adapter imported production types. | Small | Share the account and loaded-state contracts. Compare revisions first. Resolve once, ask only on conflict, then read the clock. Reuse the active-profile guard after awaits. |
-| Medium | Two journaled writers duplicated scope checks and cleanup. Destructive replacements deliberately have different failure semantics. | Small | Share journaled internals while retaining distinct operation labels. Keep commit-only import/reset separate. Require explicit time for file validation. |
+| Medium | Two journaled writers duplicated scope checks and cleanup. Destructive replacements deliberately have different failure semantics. | Small | Share the transaction guard. Keep import/reset commit-only and journal recovery in the device adapter. Require explicit time for file validation. |
 | Medium | Strict compiler checks excluded Playwright and emulator files. Duplicated lifecycle harnesses and unenforced domain rules made drift hard to see. | Medium | Expand TypeScript coverage, share typed synthetic fixtures and add tested architecture checks to the existing CI command. |
 | Low | The agent guide assumed a machine-specific file. The UI map still mentioned focus mode. | Small | Make the repo self-contained and link change paths, test targets and generated imports from the existing guides. |
 
@@ -47,9 +47,10 @@ setup and recovery. That is the whole merge, an upper bound on feature scope.
 
 [PR 45](https://github.com/isaiahgman/horner/pull/45) landed during this audit.
 It reduced new goals to 1–30 while preserving archived goals through 100.
-It also protected provisional accounts and stale welcome tabs. Both graphs
-and the final verification below use that updated base. This follow-up is
-a second example of the reach of a range change. The picker, settings,
+It also protected provisional accounts and stale welcome tabs. [PR 47](https://github.com/isaiahgman/horner/pull/47)
+reused the welcome picker in Settings. [PR 48](https://github.com/isaiahgman/horner/pull/48)
+added a Welcome appearance control. The comparison below includes all three
+changes in its baseline. The picker, settings,
 active plan, old backups, journal and cloud fields have different read and
 write constraints. The shared predicates accept the legacy limit only where
 callers explicitly request it.
@@ -63,7 +64,7 @@ when a preference takes effect.
 | --- | --- | --- |
 | Allocation, sequence and rotation | Lists with zero assignments advance, a gap is accepted, or skipped days rotate the plan | `domain/state.test.ts` covers the goal range and starts, loops, idempotence, rollover and stale offsets. Timezone tests cover DST and date jumps. |
 | Picker, Today, History, preview | A mid-day edit rewrites today's denominator, extras inflate progress, or History shows the wrong passage | `e2e/plan.e2e.ts` covers 1, 2, 15 and 30, deferred changes, undo, rollover and exact extra links. Continuation and layout suites cover focus and stable rows. |
-| Backup and journal | A new default resets a profile, or an old writer replaces the new format | Domain v3 reads v1–2. Database v3 and journal v5 isolate older clients. Exercise backup, database and browser storage-recovery tests. |
+| Backup and journal | A new default resets a profile, or an old writer replaces the new format | Domain v3 reads v1–2. Database v3 isolates the old table. Journal v6 requires a matching device version and setup claim. Exercise backup, database and browser storage-recovery tests. |
 | Cloud and selection | A plan at revision zero is mistaken for an empty profile, old records get rejected or the document exceeds limits | Cloud v4 migrates v1–3. Check codec, reconciliation and emulator fixtures including authorization, downgrade rejection and 10,000 days. |
 
 Today a new quick-pick value within 1–30 is a small picker and browser-test
@@ -78,14 +79,14 @@ never infer an old plan from current preferences.
 
 | Metric | Before | After |
 | --- | ---: | ---: |
-| Production TS/TSX modules | 20 | 23 |
-| Unique internal importer → dependency pairs | 44 | 56 |
+| Production TS/TSX modules | 21 | 25 |
+| Unique internal importer → dependency pairs | 46 | 61 |
 | Cycles including type and lazy edges | 0 | 0 |
 | Direct internal dependencies of App | 16 | 16 |
-| Direct consumers of state / lists | 9 / 7 | 11 / 10 |
-| App lines | 2,039 | 1,427 |
+| Direct consumers of state / lists | 9 / 7 | 12 / 10 |
+| App lines | 2,044 | 1,454 |
 
-The extra edges expose existing dependencies of the extracted views. The
+The extra edges expose dependencies of the extracted views and device journal. The
 gain is isolation. A History detail edit can now stay in History and shared
 rows without entering account setup. App still has high fan-out. The engine
 and list topology have high fan-in, so changing a ubiquitous field still
@@ -115,16 +116,30 @@ storage key, DOM selector or generated asset.
   also checks dates and timeline continuity. A cloud codec change affects
   guest journal replay even on a device that never signs in.
 
-## Remaining work in order
+## Follow-up on concurrent profile access
 
-1. **Concurrent profile access.** Avoid editing or setting up one account in
-   multiple tabs at once. Before extending sync, use two pages sharing an
-   origin and pause each at local read, marker cleanup and journal replay.
-   Test that a stale startup cannot persist a candidate after another tab
-   adopts an existing account. Evaluate transactional profile/claim checks
-   and revision-aware writes together with crash recovery. A simple
-   higher-revision-wins check would break legitimate adoption of a lower
-   server revision. Offline devices still have no merge protocol.
+Two Chromium cases failed on the audited branch before the fix. A guest
+could commit an unrelated chapter or reset against another tab's old
+snapshot. An unconditional upload could also promote a stale branch after
+several rapid edits. A higher-revision-wins rule would still misclassify
+equal revisions and could reject a valid lower-revision cloud restore.
+
+The [device write contract](architecture.md#concurrent-tabs-and-interrupted-edits)
+now covers saves, startup replay, rollover, cloud reconciliation, claim
+promotion and destructive changes. An unchanged refresh checks ownership
+without invalidating a second reader. Storage tests simulate a crash after
+the first of two taps, a stale journal, failed replay and a subsequent retry.
+Browser tests cover both guest cases, an authenticated tap, a delayed first
+cloud read and retry after a failed device transaction.
+
+## Residual risks and triggers for further work
+
+1. **Competing writers.** Refresh all open tabs on upgrade. Older versions
+   sharing the same IndexedDB table can still write without the guard.
+   Separate offline devices and simultaneous crashes have no merge protocol.
+   Consider operation-level merging only if simultaneous editing becomes a
+   product requirement. The current behavior preserves one committed copy
+   and asks a live, stale reader to reload.
 2. **Profile orchestration.** App retains interaction locks, auth generations,
    pending writes, replacement dialogs and Settings. The shared harness
    still observes React internals. For the next sync change, add a synthetic
@@ -153,14 +168,19 @@ negative boundary cases.
 Independent review compared planned and additional actions with the old
 UI across all goals and starts, challenged the transfer behavior, and
 prompted coverage for the exact History link, implicit JSX and glob imports.
-A one-off differential review against the updated base matched 1,000 saved
-goal/start combinations and 4,650 eligible planned rows.
+A differential review against PR 45 matched 1,000 saved goal/start
+combinations and 4,650 eligible planned rows. After PR 47, we rechecked
+the original graph, covered Settings deferral and verified that revealed
+chapters survive navigation. Independent review of the concurrency change
+caught retry and sync-status edge cases before final verification. The
+diagram check then caught the new appearance dependency in the proposed
+merge with PR 48. We regenerated both diagrams on the new base.
 
 | Local gate on the revised code | Result |
 | --- | --- |
-| `npm run check` | 23 modules, current graph, strict compiler, 282 passing Vitest cases including five architecture fixtures |
+| `npm run check` | 25 modules, current graph, strict compiler, 290 passing Vitest cases including five architecture fixtures |
 | `npm run test:rules` | 22 passed separately in the demo emulator with Java 21 and Firebase CLI 15.26.0. These are skipped in ordinary Vitest runs. |
-| Production build and browser suites | Build passed. 55/55 Chromium and 55/55 WebKit passed without retries. |
+| Production build and browser suites | Build passed. 62 cases per browser passed without retries on the PR 47 base. The final PR gate runs 65 cases each on Chromium and WebKit including the three new Welcome cases. |
 | Isolated QA build | Build passed. Four browser cases passed. Publisher validation accepted all 20 static files using local test metadata. |
 | Release and publisher safeguards | 37 release and 33 QA Python tests passed |
 | Dependency and patch hygiene | `npm audit` reported zero vulnerabilities. No lockfile changes. `git diff --check` passed. |
@@ -192,7 +212,7 @@ these checks.
 
 ## Original dependency diagram
 
-Frozen at `9e437d0`. Arrows point from importer to dependency.
+Frozen at `da6cea1`. Arrows point from importer to dependency.
 [Compare the generated current diagram](dependencies.md).
 
 ```mermaid
@@ -202,6 +222,7 @@ graph LR
   m_HistoryView_tsx["HistoryView.tsx"]
   m_PlanPicker_tsx["PlanPicker.tsx"]
   m_StoragePreference_tsx["StoragePreference.tsx"]
+  m_WelcomeAppearance_tsx["WelcomeAppearance.tsx"]
   m_appearance_ts["appearance.ts"]
   m_data_cloud_codec_ts["data/cloud-codec.ts"]
   m_data_cloud_config_ts["data/cloud-config.ts"]
@@ -235,9 +256,11 @@ graph LR
   m_App_tsx --> m_qa_preview_ts
   m_HistoryView_tsx --> m_domain_state_ts
   m_PlanPicker_tsx --> m_Engraving_tsx
+  m_PlanPicker_tsx --> m_WelcomeAppearance_tsx
   m_PlanPicker_tsx --> m_domain_lists_ts
   m_PlanPicker_tsx --> m_domain_state_ts
   m_PlanPicker_tsx --> m_qa_preview_ts
+  m_WelcomeAppearance_tsx --> m_appearance_ts
   m_appearance_ts --> m_qa_preview_ts
   m_data_cloud_codec_ts --> m_domain_backup_ts
   m_data_cloud_codec_ts --> m_domain_lists_ts

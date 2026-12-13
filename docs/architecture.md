@@ -19,14 +19,14 @@ Keep one deployable PWA. Modules hide different reasons to change. See
 | Chapter topology | `src/domain/lists.ts` | Ten ordered, independently looping sequences and chapter lookup |
 | State machine | `src/domain/state.ts` | Day 1 defaults, reading-date calculation, rotating daily plans, contiguous continuation counts, cursor advancement, correction, and reset |
 | Backup contract | `src/domain/backup.ts` | Normalize old versions, reject invalid timelines and apply file-only recovery checks with supplied time |
-| Local persistence | `src/data/database.ts` | Guest- and UID-scoped Dexie/IndexedDB state used immediately and offline |
+| Local persistence | `src/data/database.ts`, `device-journal.ts` | Scoped IndexedDB transactions and crash recovery for guest and UID profiles |
 | Cloud codec | `src/data/cloud-codec.ts` | Validated compact encoding for the atomic Firestore backup and cloud-schema migration |
 | Cloud sync | `src/data/cloud.ts` | Google sign-in, server I/O, transactional create and a memory-only Firestore cache |
 | Reader links | `src/domain/bible-links.ts` | Validated ESV.org chapter URLs |
 | Account and copy selection | `src/data/cloud-config.ts`, `reconcile.ts` | Minimal account shape, error classification, copy precedence, conflict policy and rollover after selection |
 | App shell | `src/App.tsx` | Own active profile, coordinate async work, persist transitions, navigate, show Settings and manage recovery |
 | Today and History | `src/TodayView.tsx`, `HistoryView.tsx`, `ReadingRows.tsx` | Today owns continuation behavior, History owns day selection and read-only details, both use the same chapter rows |
-| Preferences | `src/PlanPicker.tsx`, `StoragePreference.tsx`, `appearance.ts` | Plan input, browser storage grant and device-local theme |
+| Preferences | `src/PlanPicker.tsx`, `WelcomeAppearance.tsx`, `StoragePreference.tsx`, `appearance.ts` | Plan input, browser storage grant and device-local theme |
 | Startup | `src/main.tsx`, `pwa-updates.ts` | Mount React, initialize appearance and manage service worker updates |
 | Access control | `firestore.rules` | Verified-Google identity and matching-UID enforcement |
 | Deployment | `.github/workflows/deploy-pages.yml` | Verification, Firestore rules deployment, and GitHub Pages publication |
@@ -132,11 +132,10 @@ new or updated active and preferred goal to be in the 1–30 range.
 IndexedDB is the primary interaction store: checkbox changes are saved locally
 without waiting for a network response. The store has one `guest` record and a
 separate `user:{uid}` record for each account used on that browser. A compact,
-synchronous localStorage write-ahead journal uses the same scope partition and
-closes the small page-close window before IndexedDB commits; it is
-revision-checked, replayed at startup when newer, and removed after the matching
-IndexedDB write succeeds. Import, reset, and ordinary mutations replace only
-the active profile. Import and reset await the actual IndexedDB commit and
+synchronous localStorage write-ahead journal narrows the page-close window
+before IndexedDB commits. If synchronous storage is blocked or full, the app
+still tries IndexedDB. Import, reset and ordinary mutations replace only the
+active profile. Import and reset await the actual IndexedDB commit and
 leave earlier journal entries alone until it succeeds. Staging a destructive
 replacement in the journal would let a failed operation replay on reload.
 Returning from a file picker can trigger a cloud refresh, so import waits for
@@ -158,12 +157,42 @@ On Start, a single IndexedDB transaction checks the guest record and local
 recovery journal before creating a profile. A stale welcome tab reopens the
 existing profile, leaving its reading and settings intact.
 
-IndexedDB version 3 copies every key to `appStateV3` in one upgrade
-transaction. Old keys become unsupported-version markers in `appState`.
-This isolates writes from old Dexie clients even if they reopen the database.
-Journal v5 carries domain v3. Journal v4 can recover domain v2 or earlier
-and v3 can recover domain v1. An older journal cannot overwrite a durable
-newer schema. An unreadable database defers legacy replay until retry.
+### Concurrent tabs and interrupted edits
+
+Pass the previous **immutable state instance** to the database on each
+change. A WeakMap in the adapter associates it with the local record version.
+This keeps tokens out of domain state, exports and Firestore. Reconstructing
+a previous state or tracking one global latest token would break the link
+between an edit and the snapshot the reader saw.
+
+- A write compares the device version and any pending guest claim in one
+  IndexedDB read/write transaction. The first commit changes the version.
+  A stale writer must reload and retry. Rechecking an unchanged snapshot
+  leaves the version alone. A cloud restore can legitimately lower the
+  reading revision or replace an equal revision, so a revision alone cannot
+  authorize a local write.
+- Journal v6 stores the compact next state, the expected claim and allowed
+  predecessor versions. Rapid taps share one random key until commit. For
+  A → B → C, only A or B can authorize replay of C. A competing edit D has
+  its own version and journal key. Cleanup checks the exact value staged.
+- Opening a profile reads the durable record and applies any valid replay
+  or migration inside one IndexedDB transaction. Failed recovery keeps the
+  journal available for retry. A failed read defers replay of every format.
+  localStorage cannot join the transaction. If two tabs both close before
+  either edit commits, only one competing branch can be recovered. Never
+  assume automatic merging across tabs or offline devices.
+- IndexedDB version 3 copies every key to `appStateV3` in one upgrade
+  transaction and leaves unsupported-version markers in `appState`.
+  Existing records without a write token acquire one on their next write.
+  Journal v5 carries domain v3, v4 can recover domain v2 or earlier and v3
+  can recover domain v1. These journals cannot replace a tokened record.
+  Older builds that already write `appStateV3` cannot enforce the new
+  check. Refresh open tabs together when upgrading.
+
+See `e2e/concurrent-reading.e2e.ts` for two-tab examples and
+`src/data/database.test.ts` for interrupted writes and legacy migrations.
+
+### Account recovery
 
 The pre-profile `primary` IndexedDB record and version 2 journal are not treated
 as guest data. The original reader's verified account can claim an unchanged
@@ -219,8 +248,8 @@ Synchronization follows these rules:
   from silently suppressing later writes. A reconnect retains the known
   claim token across metadata read failures. If another tab has removed or
   replaced it, pause for reload before treating guest data as account data.
-  Concurrent edits and simultaneous setup in several tabs still lack a
-  single transaction across the journal, profile and marker. A
+  Staging a candidate checks that both the account and the marker are
+  absent. Promotion checks the captured claim and profile together. A
   short-lived, token-checked localStorage intent is staged before the Google
   popup so a second tab can defer to the initiating tab. The token expires
   after ten minutes and carries neither reading data nor permission to copy it.
@@ -235,10 +264,12 @@ Synchronization follows these rules:
   blocks reading mutations while it is selecting a copy, waits for this
   page session's queued writes, and ignores results from an obsolete
   authentication generation.
-- Submit each local mutation to Firestore immediately when authenticated.
-  Firestore's queue is memory-only; the scoped IndexedDB write is the durable
-  offline copy. On reconnect or a later launch, reconciliation uploads a newer
-  device revision that did not reach the server.
+- Render taps immediately. Submit each authenticated mutation after its
+  local transaction succeeds. Reconciliation waits for this page's local
+  saves before checking queued cloud writes. On a device write failure,
+  warn the reader and withhold upload until a successful retry. Firestore's
+  queue is memory-only. Reconciliation can upload a newer durable device
+  revision on reconnect or a later launch.
 - Treat authentication as separate from successful protection: the interface
   reports syncing or unavailable until a server reconciliation or write
   succeeds. Invalid cloud data is never mislabeled as offline or overwritten
