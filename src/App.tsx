@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import type { User } from "firebase/auth";
 
 import {
@@ -31,38 +31,30 @@ import {
   decideReconciliation,
   resolveLoadedCloudState,
 } from "./data/reconcile.js";
-import { bibleLinkFor } from "./domain/bible-links.js";
 import { parseBackupJson, serializeBackup } from "./domain/backup.js";
-import {
-  LIST_IDS,
-  READING_LIST_BY_ID,
-  type ListId,
-} from "./domain/lists.js";
+import type { ListId } from "./domain/lists.js";
 import {
   extraCount,
-  chapterAtOffset,
   completeNextAdditionalChapter,
   plannedCompletedCount,
+  totalCompletedCount,
   dailyGoal,
-  plannedCount,
-  plannedLists,
   setDailyGoal,
   DEFAULT_DAILY_GOAL,
   DEFAULT_ROLLOVER_HOUR,
   createInitialState,
-  MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   rebaseReadingState,
   resetReadingState,
   rolloverIfNeeded,
   setPlannedCompletion,
   setReadingSettings,
   undoLastAdditionalChapter,
-  type ReadingSession,
   type ReadingState,
 } from "./domain/state.js";
 
 import { isQaPreview, qaCommitSha, qaPrNumber } from "./qa-preview.js";
-import { Engraving } from "./Engraving.js";
+import { TodayView, useContinuation } from "./TodayView.js";
+import { formatDate, formatHour } from "./reading-format.js";
 import { PlanPicker, GoalPreference } from "./PlanPicker.js";
 import { HistoryView } from "./HistoryView.js";
 import { StoragePreference } from "./StoragePreference.js";
@@ -159,429 +151,6 @@ function NavIcon({ view }: { readonly view: View }) {
   );
 }
 
-function formatDate(dateKey: string, includeYear = false): string {
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: "long",
-    year: includeYear ? "numeric" : undefined,
-    month: "long",
-    day: "numeric",
-  }).format(new Date(`${dateKey}T12:00:00`));
-}
-
-function formatHour(hour: number): string {
-  if (hour === 0) return "12:00 a.m.";
-  if (hour < 12) return `${hour}:00 a.m.`;
-  if (hour === 12) return "12:00 p.m.";
-  return `${hour - 12}:00 p.m.`;
-}
-
-function initialAdditionalRevealCount(completedAdditional: number): number {
-  const completeBatches = Math.ceil(completedAdditional / 3);
-  return Math.min(
-    Math.max(3, completeBatches * 3),
-    MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1,
-  );
-}
-
-function ReadingProgress({ completed, goal }: { readonly completed: number; readonly goal: number }) {
-  if (goal > 20) {
-    return (
-      <svg className="progress-track continuous" viewBox={`0 0 ${goal} 1`} preserveAspectRatio="none" aria-hidden="true">
-        <rect width={completed} height="1" fill="var(--ink)" />
-      </svg>
-    );
-  }
-  return (
-    <span className="progress-track" aria-hidden="true">
-      {Array.from({ length: goal }, (_, index) => (
-        <span key={index} className={index < completed ? "filled" : ""} />
-      ))}
-    </span>
-  );
-}
-
-function CheckMark({ checked }: { readonly checked: boolean }) {
-  return (
-    <span aria-hidden="true">
-      {checked && (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m5 12 5 5 9-10" />
-        </svg>
-      )}
-    </span>
-  );
-}
-
-function HistoryMark({ checked, label }: { readonly checked: boolean; readonly label: string }) {
-  return (
-    <span className="history-mark" role="img" aria-label={`${checked ? "Read" : "Unread"}: ${label}`}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d={checked ? "m5 12 5 5 9-10" : "M7 12h10"} />
-      </svg>
-    </span>
-  );
-}
-
-function OpenArrow() {
-  return (
-    <svg className="open-arrow" aria-hidden="true" viewBox="0 0 20 20">
-      <path d="M4 16 16 4M5 4h11v11" />
-    </svg>
-  );
-}
-
-function SessionRows({
-  session,
-  interactive,
-  onChange,
-  onContinue,
-  expandedListId,
-  afterRow,
-}: {
-  readonly session: ReadingSession;
-  readonly interactive: boolean;
-  readonly onChange?: ((listId: ListId, completed: boolean, offset: number) => void) | undefined;
-  readonly onContinue?: ((listId: ListId) => void) | undefined;
-  readonly expandedListId?: ListId | null | undefined;
-  readonly afterRow?: ((listId: ListId) => ReactNode) | undefined;
-}) {
-  return (
-    <div className="chapter-list">
-      {plannedLists(session).flatMap((listId) => {
-        const planned = plannedCount(session, listId);
-        const completed = session.completedCounts[listId];
-        return Array.from({ length: planned }, (_, offset) => {
-          const reference = chapterAtOffset(session, listId, offset);
-          const label = reference.label;
-          const link = bibleLinkFor(reference);
-          const checked = offset < completed;
-          const last = offset === planned - 1;
-          const actionable = checked ? last || offset === completed - 1 : offset === completed;
-          const additional = extraCount(session, listId);
-          const canContinue = last && checked && Boolean(onContinue);
-          const expanded = expandedListId === listId;
-          const continuationId = `continue-${session.readingDate}-${listId}`;
-          return (
-            <div className="chapter-section" key={`${listId}-${offset}`}>
-              <div className={`chapter-row ${checked ? "is-complete" : ""} ${canContinue ? "has-continuation" : ""}`}>
-                {onChange ? (
-                  <button
-                    className="check-button"
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    aria-label={`${checked ? "Mark unread" : "Mark read"}: ${label}`}
-                    disabled={!interactive || !actionable}
-                    title={actionable ? undefined : checked ? "Undo the later chapter first" : "Read the preceding chapter first"}
-                    onClick={() => onChange(listId, !checked, offset)}
-                  >
-                    <CheckMark checked={checked} />
-                  </button>
-                ) : (
-                  <HistoryMark checked={checked} label={label} />
-                )}
-                <div className="chapter-copy">
-                  <a
-                    href={link.href}
-                    target={link.target}
-                    rel={link.rel}
-                    referrerPolicy="no-referrer"
-                    aria-label={`Open ${label} on ESV.org in a new tab`}
-                  >
-                    {label}
-                  </a>
-                  <span className="list-name">
-                    {LIST_IDS.indexOf(listId) + 1} · {READING_LIST_BY_ID[listId].name}
-                    {planned > 1 && ` · ${offset + 1}/${planned}`}
-                  </span>
-                </div>
-                {canContinue ? (
-                  <button
-                    className="continue-button"
-                    type="button"
-                    aria-expanded={expanded}
-                    aria-controls={expanded ? continuationId : undefined}
-                    aria-label={expanded
-                      ? `Show less from ${READING_LIST_BY_ID[listId].name}`
-                      : additional > 0
-                        ? `Continue ${READING_LIST_BY_ID[listId].name}; ${additional} additional ${additional === 1 ? "chapter" : "chapters"} read`
-                        : `Read more from ${READING_LIST_BY_ID[listId].name}`}
-                    onClick={() => onContinue?.(listId)}
-                  >
-                    <span>{expanded ? "Less" : additional > 0 ? `+${additional}` : "More"}</span>
-                  </button>
-                ) : (
-                  <OpenArrow />
-                )}
-              </div>
-              {last && afterRow?.(listId)}
-            </div>
-          );
-        });
-      })}
-    </div>
-  );
-}
-
-function AdditionalChapterRow({
-  session,
-  listId,
-  offset,
-  checked,
-  interactive,
-  onChange,
-}: {
-  readonly session: ReadingSession;
-  readonly listId: ListId;
-  readonly offset: number;
-  readonly checked: boolean;
-  readonly interactive: boolean;
-  readonly onChange?: ((completed: boolean) => void) | undefined;
-}) {
-  const reference = chapterAtOffset(session, listId, offset);
-  const link = bibleLinkFor(reference);
-  const firstChapter = READING_LIST_BY_ID[listId].chapters[0];
-  const beginsAgain = offset > 0 && reference.id === firstChapter?.id;
-  const positionId = `additional-position-${session.readingDate}-${listId}-${offset}`;
-
-  return (
-    <>
-      {beginsAgain && <p className="loop-note">List begins again</p>}
-      <div className={`additional-row ${checked ? "is-complete" : "is-upcoming"} ${interactive ? "is-actionable" : ""}`}>
-        {onChange ? (
-          <button
-            className="additional-check"
-            type="button"
-            role="checkbox"
-            aria-checked={checked}
-            aria-label={`${checked ? "Mark additional chapter unread" : "Mark additional chapter read"}: ${reference.label}`}
-            aria-describedby={positionId}
-            disabled={!interactive}
-            onClick={() => onChange(!checked)}
-          >
-            <CheckMark checked={checked} />
-          </button>
-        ) : (
-          <HistoryMark checked={checked} label={reference.label} />
-        )}
-        <div className="additional-copy">
-          <a
-            href={link.href}
-            target={link.target}
-            rel={link.rel}
-            referrerPolicy="no-referrer"
-            aria-label={`Open additional ${reference.label} on ESV.org in a new tab`}
-            aria-describedby={positionId}
-          >
-            {reference.label}
-          </a>
-          <span id={positionId} className="list-name">Additional chapter {offset - plannedCount(session, listId) + 1}</span>
-        </div>
-        <OpenArrow />
-      </div>
-    </>
-  );
-}
-
-function AdditionalReadingPanel({
-  session,
-  listId,
-  revealedCount,
-  showEarlier,
-  interactive,
-  onToggleEarlier,
-  onShowNext,
-  onCollapse,
-  onComplete,
-  onUndo,
-}: {
-  readonly session: ReadingSession;
-  readonly listId: ListId;
-  readonly revealedCount: number;
-  readonly showEarlier: boolean;
-  readonly interactive: boolean;
-  readonly onToggleEarlier: () => void;
-  readonly onShowNext: () => void;
-  readonly onCollapse: () => void;
-  readonly onComplete: (expectedCompletedCount: number) => void;
-  readonly onUndo: (expectedCompletedCount: number) => void;
-}) {
-  const panel = useRef<HTMLElement>(null);
-  const focusNext = useRef(false);
-  // Keep navigation changes separate from ordinary chapter taps.
-  useLayoutEffect(() => {
-    const root = panel.current;
-    if (!root) return;
-    if (showEarlier) {
-      root.querySelector(".additional-row")?.scrollIntoView({ block: "nearest" });
-      return;
-    }
-    const target = root.querySelector<HTMLButtonElement>(
-      '.additional-check[aria-checked="false"]:enabled, .show-next-button',
-    ) ?? root.querySelector<HTMLButtonElement>(".additional-check:enabled");
-    if (focusNext.current) {
-      focusNext.current = false;
-      target?.focus({ preventScroll: true });
-    }
-    (target?.closest(".additional-row") ?? target)?.scrollIntoView({ block: "nearest" });
-  }, [listId, revealedCount, showEarlier]);
-  const completed = session.completedCounts[listId];
-  const additional = extraCount(session, listId);
-  const planned = plannedCount(session, listId);
-  const boundedRevealed = Math.min(
-    Math.max(revealedCount, initialAdditionalRevealCount(additional)),
-    MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - planned,
-  );
-  // Keep the latest completed chapter, the next chapter, and a small preview
-  // visible as the reader undoes across previously revealed batch boundaries.
-  const compactVisibleEnd = Math.min(
-    boundedRevealed,
-    Math.max(6, additional + 3),
-  );
-  const compactedCount = Math.max(0, compactVisibleEnd - 6);
-  const hiddenCount = showEarlier ? 0 : compactedCount;
-  const visibleEnd = showEarlier ? boundedRevealed : compactVisibleEnd;
-  const offsets = Array.from(
-    { length: visibleEnd - hiddenCount },
-    (_, index) => hiddenCount + index + planned,
-  );
-  const listName = READING_LIST_BY_ID[listId].name;
-  const panelId = `continue-${session.readingDate}-${listId}`;
-  const headingId = `${panelId}-heading`;
-  const nextBatchSize = Math.min(3, MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - planned - boundedRevealed);
-  const canRevealNextBatch = additional >= boundedRevealed && nextBatchSize > 0;
-
-  return (
-    <section
-      ref={panel}
-      className="continuation-panel"
-      id={panelId}
-      aria-labelledby={headingId}
-    >
-      <div className="continuation-heading">
-        <h3 id={headingId}>More from {listName}</h3>
-        <span role="status">{additional} today</span>
-      </div>
-
-      {compactedCount > 0 && (
-        <button
-          className="earlier-chapters-button"
-          type="button"
-          aria-expanded={showEarlier}
-          aria-controls={`${panelId}-chapters`}
-          onClick={() => {
-            focusNext.current = showEarlier;
-            onToggleEarlier();
-          }}
-        >
-          {showEarlier ? "Hide" : "Show"} {compactedCount} earlier additional {compactedCount === 1 ? "chapter" : "chapters"}
-        </button>
-      )}
-
-      <div className="additional-list" id={`${panelId}-chapters`}>
-        {offsets.map((offset) => {
-          const checked = offset < completed;
-          const isLatestCompleted = checked && offset === completed - 1;
-          const isNext = !checked && offset === completed;
-          return (
-            <AdditionalChapterRow
-              key={offset}
-              session={session}
-              listId={listId}
-              offset={offset}
-              checked={checked}
-              interactive={interactive && (isLatestCompleted || isNext)}
-              onChange={(nextChecked) => {
-                if (nextChecked) onComplete(completed);
-                else onUndo(completed);
-              }}
-            />
-          );
-        })}
-      </div>
-
-      {canRevealNextBatch && (
-        <button className="show-next-button" type="button" onClick={() => {
-          focusNext.current = true;
-          onShowNext();
-        }}>
-          Show next {nextBatchSize} {nextBatchSize === 1 ? "chapter" : "chapters"}
-        </button>
-      )}
-      {completed === MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION && (
-        <p className="continuation-limit" role="status">
-          This reading day has reached the per-list safety limit.
-        </p>
-      )}
-      <button className="collapse-continuation" type="button" onClick={() => {
-        const toggle = panel.current?.parentElement?.querySelector<HTMLButtonElement>(".continue-button");
-        onCollapse();
-        toggle?.focus({ preventScroll: true });
-        toggle?.scrollIntoView({ block: "nearest" });
-      }}>
-        Collapse
-      </button>
-    </section>
-  );
-}
-
-function HistoryAdditionalReading({ session }: { readonly session: ReadingSession }) {
-  const [openLists, setOpenLists] = useState<ReadonlySet<ListId>>(() => new Set());
-  const listsWithAdditionalReading = LIST_IDS.filter(
-    (listId) => extraCount(session, listId) > 0,
-  );
-  if (listsWithAdditionalReading.length === 0) return null;
-
-  return (
-    <section className="history-additional" aria-label="Additional chapters">
-      <div className="history-additional-heading">
-        <strong>{dailyGoal(session) === 10 ? "Beyond the ten" : "Beyond the goal"}</strong>
-        <span>+{extraCount(session)}</span>
-      </div>
-      {listsWithAdditionalReading.map((listId) => {
-        const additional = extraCount(session, listId);
-        return (
-          <details
-            className="history-additional-group"
-            key={listId}
-            onToggle={(event) => {
-              const open = event.currentTarget.open;
-              setOpenLists((current) => {
-                const next = new Set(current);
-                if (open) next.add(listId);
-                else next.delete(listId);
-                return next;
-              });
-            }}
-          >
-            <summary>
-              <span>{READING_LIST_BY_ID[listId].name}</span>
-              <small>
-                +{additional} {additional === 1 ? "chapter" : "chapters"}
-                <span className="history-toggle" aria-hidden="true" />
-              </small>
-            </summary>
-            {openLists.has(listId) && (
-              <div className="additional-list is-history">
-                {Array.from({ length: additional }, (_, index) => index + plannedCount(session, listId)).map((offset) => (
-                  <AdditionalChapterRow
-                    key={offset}
-                    session={session}
-                    listId={listId}
-                    offset={offset}
-                    checked
-                    interactive={false}
-                  />
-                ))}
-              </div>
-            )}
-          </details>
-        );
-      })}
-    </section>
-  );
-}
-
 export function App() {
   const [state, setState] = useState<ReadingState>();
   const [view, setView] = useState<View>("today");
@@ -611,11 +180,7 @@ export function App() {
   const [reconciling, setReconciling] = useState(true);
   const [storageError, setStorageError] = useState("");
   const [profileOpenError, setProfileOpenError] = useState("");
-  const [expandedListId, setExpandedListId] = useState<ListId | null>(null);
-  const [revealedAdditionalCounts, setRevealedAdditionalCounts] = useState<
-    Partial<Record<ListId, number>>
-  >({});
-  const [showEarlierAdditional, setShowEarlierAdditional] = useState(false);
+  const continuation = useContinuation();
   const stateRef = useRef<ReadingState | undefined>(undefined);
   const accountRef = useRef<User | null>(null);
   const storageScopeRef = useRef<ReadingStateScope>(GUEST_READING_STATE_SCOPE);
@@ -1331,13 +896,7 @@ export function App() {
     };
   }, []);
 
-  const clearContinuation = () => {
-    setExpandedListId(null);
-    setRevealedAdditionalCounts({});
-    setShowEarlierAdditional(false);
-  };
-
-  useEffect(clearContinuation, [account?.uid, state?.activeSession.readingDate]);
+  useEffect(continuation.clear, [account?.uid, state?.activeSession.readingDate]);
 
   useLayoutEffect(() => {
     if (focusHeading.current) {
@@ -1373,8 +932,6 @@ export function App() {
   };
 
   const goal = dailyGoal(state.activeSession);
-  const todayCompleted = plannedCompletedCount(state.activeSession);
-  const todayAdditional = extraCount(state.activeSession);
   const syncLabel = isQaPreview ? "QA preview"
     : reloadRequired === "setup" ? "Backup setup paused"
     : reloadRequired ? "Cloud version needs review"
@@ -1390,30 +947,12 @@ export function App() {
     const rolled = rolloverIfNeeded(current, new Date());
     if (rolled !== current) {
       persistState(rolled);
-      setExpandedListId(null);
+      continuation.close();
       setReadingNotice("A new reading day has begun. Your tap was not applied; please try again.");
       return;
     }
     if (notice?.kind === "reading") setNotice(null);
     return current;
-  };
-
-  const revealContinuation = (listId: ListId) => {
-    if (expandedListId === listId) {
-      setExpandedListId(null);
-      setShowEarlierAdditional(false);
-      return;
-    }
-    const completedAdditional = extraCount(state.activeSession, listId);
-    setRevealedAdditionalCounts((current) => ({
-      ...current,
-      [listId]: Math.max(
-        current[listId] ?? 0,
-        initialAdditionalRevealCount(completedAdditional),
-      ),
-    }));
-    setShowEarlierAdditional(false);
-    setExpandedListId(listId);
   };
 
   const updateToday = (listId: ListId, completed: boolean, offset: number) => {
@@ -1422,22 +961,13 @@ export function App() {
     try {
       const next = setPlannedCompletion(current, listId, offset, completed);
       persistState(next);
-      if (!completed && next !== current && expandedListId === listId) {
-        setExpandedListId(null);
-        setShowEarlierAdditional(false);
+      if (!completed && next !== current && continuation.expandedListId === listId) {
+        continuation.close();
       }
     } catch (error) {
       const additional = extraCount(current.activeSession, listId);
       if (!completed && additional > 0) {
-        setRevealedAdditionalCounts((revealed) => ({
-          ...revealed,
-          [listId]: Math.max(
-            revealed[listId] ?? 0,
-            initialAdditionalRevealCount(additional),
-          ),
-        }));
-        setShowEarlierAdditional(false);
-        setExpandedListId(listId);
+        continuation.open(listId, additional);
         setReadingNotice(`Undo ${additional} additional ${additional === 1 ? "chapter" : "chapters"} before marking the core chapter unread.`);
       } else {
         setReadingNotice(error instanceof Error ? error.message : "That reading could not be changed.");
@@ -1533,7 +1063,7 @@ export function App() {
       stateRef.current = imported;
       setState(imported);
       setIncludeGuest(false);
-      clearContinuation();
+      continuation.clear();
       setStorageError("");
       submitCloudSave(imported);
       setConfirmation("Backup restored.");
@@ -1563,7 +1093,7 @@ export function App() {
       stateRef.current = fresh;
       setState(fresh);
       setIncludeGuest(false);
-      clearContinuation();
+      continuation.clear();
       setStorageError("");
       submitCloudSave(fresh);
       setConfirmation("Progress reset to Day 1. A safety backup was downloaded.");
@@ -1759,105 +1289,19 @@ export function App() {
       <main>
         {storageError && <div className="storage-alert" role="alert">{storageError}</div>}
         {view === "today" && (
-          <section className="today-view">
-            <div className="frontispiece">
-              <div className="session-heading">
-                <div>
-                  <h2 tabIndex={-1}>Today</h2>
-                  <p>{formatDate(state.activeSession.readingDate)}</p>
-                  <a
-                    className="books-link"
-                    href="https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322"
-                    aria-label="Apple Books, open the ESV Reader’s Bible edition"
-                    referrerPolicy="no-referrer"
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 24 24">
-                      <path d="M12 7Q8 4 2 5v14q6-1 10 2 4-3 10-2V5q-6-1-10 2v14" />
-                    </svg>
-                    Apple Books
-                  </a>
-                </div>
-                <Engraving />
-              </div>
-              <div
-                className="reading-progress"
-                role="progressbar"
-                aria-label="Chapters completed today"
-                aria-valuemin={0}
-                aria-valuemax={goal}
-                aria-valuenow={todayCompleted}
-                aria-valuetext={`${todayCompleted} of ${goal} chapters read`}
-              >
-                <ReadingProgress goal={goal} completed={todayCompleted} />
-                <span><strong>{todayCompleted}</strong> of {goal}</span>
-              </div>
-            </div>
-            <div className="readings">
-              <SessionRows
-                session={state.activeSession}
-                interactive={!reconciling}
-                onChange={updateToday}
-                onContinue={revealContinuation}
-                expandedListId={expandedListId}
-                afterRow={(listId) => (
-                  expandedListId === listId
-                  && state.activeSession.completedCounts[listId] >= plannedCount(state.activeSession, listId)
-                ) ? (
-                  <AdditionalReadingPanel
-                    session={state.activeSession}
-                    listId={listId}
-                    revealedCount={revealedAdditionalCounts[listId] ?? 0}
-                    showEarlier={showEarlierAdditional}
-                    interactive={!reconciling}
-                    onToggleEarlier={() => setShowEarlierAdditional((visible) => !visible)}
-                    onShowNext={() => {
-                      setRevealedAdditionalCounts((current) => ({
-                        ...current,
-                        [listId]: Math.min(
-                          Math.max(
-                            current[listId] ?? 0,
-                            initialAdditionalRevealCount(extraCount(state.activeSession, listId)),
-                          ) + 3,
-                          MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - plannedCount(state.activeSession, listId),
-                        ),
-                      }));
-                      setShowEarlierAdditional(false);
-                    }}
-                    onCollapse={() => {
-                      setExpandedListId(null);
-                      setShowEarlierAdditional(false);
-                    }}
-                    onComplete={(expectedCompletedCount) => {
-                      completeAdditional(listId, expectedCompletedCount);
-                    }}
-                    onUndo={(expectedCompletedCount) => {
-                      undoAdditional(listId, expectedCompletedCount);
-                    }}
-                  />
-                ) : null}
-              />
-              {(todayCompleted === goal || todayAdditional > 0) && (
-                <div className="reading-summary" role="status" aria-live="polite">
-                  {todayCompleted === goal && <strong>{goal === 10 ? "Today's ten are complete." : "Today's reading is complete."}</strong>}
-                  {todayAdditional > 0 && (
-                    <span>{goal === 10 ? "Beyond the ten" : "Beyond the goal"} · {todayAdditional} {todayAdditional === 1 ? "chapter" : "chapters"}</span>
-                  )}
-                </div>
-              )}
-              <p className="quiet-note">Your next reading day starts at {formatHour(state.settings.rolloverHour)} Unread chapters stay in place.</p>
-            </div>
-          </section>
+          <TodayView
+            session={state.activeSession}
+            rolloverHour={state.settings.rolloverHour}
+            interactive={!reconciling}
+            continuation={continuation}
+            updateToday={updateToday}
+            completeAdditional={completeAdditional}
+            undoAdditional={undoAdditional}
+          />
         )}
 
         {view === "history" && (
-          <HistoryView key={account?.uid ?? "guest"} sessions={state.history} formatDate={formatDate}>
-            {(session) => (
-              <>
-                <SessionRows session={session} interactive={false} />
-                <HistoryAdditionalReading session={session} />
-              </>
-            )}
-          </HistoryView>
+          <HistoryView key={account?.uid ?? "guest"} sessions={state.history} />
         )}
 
         {view === "settings" && (
@@ -1907,14 +1351,14 @@ export function App() {
               )}
               <GoalPreference
                 key={account?.uid ?? "guest"}
-                started={todayCompleted + todayAdditional > 0}
+                started={totalCompletedCount(state.activeSession) > 0}
                 goal={state.settings.dailyGoal ?? DEFAULT_DAILY_GOAL}
                 activeGoal={goal}
                 disabled={reconciling}
                 onChange={(nextGoal) => {
                   const current = stateRef.current;
                   if (current && !reconcilingRef.current) {
-                    clearContinuation();
+                    continuation.clear();
                     persistState(setDailyGoal(rolloverIfNeeded(current, new Date()), nextGoal));
                   }
                 }}
