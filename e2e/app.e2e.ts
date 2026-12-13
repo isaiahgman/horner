@@ -137,9 +137,10 @@ test("additional chapters reveal stable batches and allow tail-only undo", async
     name: "Mark additional chapter read: Matthew 6",
   })).toBeDisabled();
 
-  await page.getByRole("checkbox", {
-    name: "Mark additional chapter read: Matthew 5",
-  }).click();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(nextChapter).toBeEnabled();
+  await nextChapter.click();
   await page.getByRole("checkbox", {
     name: "Mark additional chapter unread: Matthew 5",
   }).click();

@@ -161,6 +161,7 @@ test("a fifteen-chapter plan keeps each list sequential and defers changes after
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const { dialog, save } = await openGoalEditor(page, 15);
   await dialog.getByRole("button", { name: "2", exact: true }).click();
+  await expect(dialog.getByText("Today stays at 15. Your next reading day starts with 2.")).toBeVisible();
   await save.click();
   await expect(dialog).toBeHidden();
   const pending = await openGoalEditor(page, 2);
