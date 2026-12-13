@@ -113,7 +113,7 @@ label:focus-within {
   padding-bottom: calc(94px + env(safe-area-inset-bottom));
 }
 
-.app-shell > main, .topbar {
+.app-shell > :is(main, .plan-picker), .topbar {
   --margin: calc(max(0px, (100% - var(--page-width)) / 2) + var(--gutter));
   padding-inline: max(var(--margin), env(safe-area-inset-left)) max(var(--margin), env(safe-area-inset-right));
 }

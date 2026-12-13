@@ -17,9 +17,12 @@ New profiles start at Day 1, while existing progress is preserved.
 Choose **2** to read from lists 1 and 2, then 3 and 4 on the next day
 you read. Choose **15** for two chapters each from the first five lists
 and one from every other list. The groups swap after each day with reading.
-You can change **Daily chapters** in Settings. If you have already read
-something today, the new goal starts on your next reading day. At 30, each
-list gets three chapters. You can always read more using **More**.
+At 30, each list gets three chapters. You can always read more using **More**.
+
+To adjust your goal, open **Settings → Change daily chapters**, choose a
+preset or enter a custom number, then tap **Save changes**. If you have
+already read something today, the new goal starts on your next reading day.
+Otherwise it applies immediately.
 
 Tap a chapter to read that passage on ESV.org in a new tab. The separate
 **Apple Books** link on Today opens Crossway’s [ESV Reader’s Bible (Ebook)](https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322).

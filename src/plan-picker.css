@@ -1,4 +1,4 @@
-/* The welcome screen has no floating dock. */
+/* Both uses of the picker take the full viewport. */
 .app-shell:has(> .plan-picker) { padding-bottom: 0; }
 .app-shell:has(> .plan-picker)::after { content: none; }
 
@@ -59,6 +59,7 @@
 .plan-stepper {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) 48px;
+  gap: 10px;
   align-items: center;
   max-width: 256px;
   margin: 0 auto var(--plan-gap);
@@ -138,7 +139,7 @@
   text-wrap: balance;
 }
 
-.plan-form .plan-start, .plan-form .plan-signin {
+.plan-form .plan-start, .plan-form .plan-secondary {
   width: 100%;
   min-height: 48px;
 }
@@ -152,9 +153,60 @@
 }
 
 .plan-form .plan-start { background: var(--ink); color: var(--canvas); }
-.plan-form .plan-signin { margin-top: var(--plan-gap); border: 1px solid var(--line-strong); }
+.plan-form .plan-secondary { margin-top: var(--plan-gap); border: 1px solid var(--line-strong); }
 .plan-form button:enabled:active { opacity: .74; }
-.plan-hint { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.plan-hint { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.35; text-wrap: balance; }
+
+html:has(.plan-dialog[open]) { overflow: hidden; }
+
+.plan-dialog.app-shell {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--canvas);
+}
+.plan-dialog::backdrop { background: var(--canvas); }
+.plan-dialog .plan-picker { min-height: 100%; }
+.plan-dialog h2:focus { outline: none; }
+
+.goal-preference .goal-trigger {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0;
+  text-align: left;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.goal-trigger span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 80px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 99px;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-trigger svg { color: var(--muted); }
+.goal-trigger:active span { background: var(--line-strong); }
 .goal-preference #goal-change { margin: 0; grid-column: 1 / -1; font-weight: 400; }
 
 @media (min-width: 600px), (min-width: 520px) and (max-height: 450px) {
@@ -175,7 +227,7 @@
 
 @media (max-height: 640px) {
   .app-shell > .plan-picker { --plan-gap: 8px; }
-  .plan-form .plan-start, .plan-form .plan-signin { min-height: 44px; }
+  .plan-form .plan-start, .plan-form .plan-secondary { min-height: 44px; }
   .plan-hint { margin-top: 4px; }
   #plan-description { font-size: 13px; }
 }

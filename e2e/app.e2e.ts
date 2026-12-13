@@ -456,6 +456,14 @@ for (const colorScheme of ["light", "dark"] as const) {
       .analyze();
     expect(settingsResults.violations, JSON.stringify(settingsResults.violations, null, 2)).toEqual([]);
 
+    await page.getByRole("button", { name: "Change daily chapters" }).click();
+    await page.getByRole("button", { name: "2", exact: true }).click();
+    const pickerResults = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
+      .analyze();
+    expect(pickerResults.violations, JSON.stringify(pickerResults.violations, null, 2)).toEqual([]);
+    await page.getByRole("button", { name: "Cancel" }).click();
+
     await page.getByRole("button", { name: "History" }).click();
     await expect(page.getByRole("heading", { level: 2, name: "History" })).toBeVisible();
     const historyResults = await new AxeBuilder({ page })

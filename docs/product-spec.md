@@ -69,6 +69,11 @@ From 600 CSS pixels, Settings places account and reading preferences beside
 backup, storage and reset controls. Narrower windows stack them.
 The illustration and both styles of EB Garamond are bundled for offline use.
 
+**Change daily chapters** in Settings opens the welcome picker with the saved
+goal selected, including any scheduled change. It explains when the new goal
+will apply. Only **Save changes** commits the selection. Cancel or Escape
+discards the draft and returns focus to the Settings button that opened it.
+
 Dark is the default appearance. Settings also offers Light and System, which
 follows the device. The preference is local to this browser and independent of
 reading backups and cloud profiles. Open tabs share the latest preference.
