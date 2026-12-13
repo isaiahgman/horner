@@ -59,6 +59,10 @@ test("diagnostics are scoped to the current session and omit reading and account
   await expect(details).not.toContainText(/reader@example|synthetic|Matthew|resource-exhausted/);
   await button(page, "Sign out").click();
   await expect(button(page, "Sign in with Google")).toBeVisible();
+  await button(page, "Start reading").click();
+  await button(page, "Settings").click();
+  await details.locator("summary").click();
+  await expect(details).toContainText("Off");
   await expect(details.locator("time")).toHaveCount(0);
   await expect(details).not.toContainText("Cloud quota");
 });
