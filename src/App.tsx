@@ -587,6 +587,11 @@ export function App() {
   const focusHeading = useRef(false);
   const [notice, setNotice] = useState<{ text: string; kind: "message" | "reading" | "confirmation" } | null>(null);
   const setMessage = (text: string) => setNotice(text ? { text, kind: "message" } : null);
+  const changeAppearance = (theme: string) => {
+    if (!saveAppearance(theme)) {
+      setMessage("Appearance changed for this session only. Your browser couldn’t save it.");
+    }
+  };
   const setReadingNotice = (text: string) => setNotice({ text, kind: "reading" });
   const setConfirmation = (text: string) => setNotice({ text, kind: "confirmation" });
 
@@ -1712,6 +1717,7 @@ export function App() {
       <div className="app-shell">
         <PlanPicker
           mode="welcome"
+          onAppearanceChange={changeAppearance}
           busy={reconciling}
           message={notice?.kind === "message" ? notice.text : ""}
           onSubmit={startGuest}
@@ -1924,11 +1930,7 @@ export function App() {
                 <select
                   id="appearance"
                   defaultValue={document.documentElement.dataset.theme}
-                  onChange={(event) => {
-                    if (!saveAppearance(event.currentTarget.value)) {
-                      setMessage("Appearance changed for this session only. Your browser couldn’t save it.");
-                    }
-                  }}
+                  onChange={(event) => changeAppearance(event.currentTarget.value)}
                 >
                   <option value="dark">Dark</option>
                   <option value="light">Light</option>

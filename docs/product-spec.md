@@ -74,13 +74,17 @@ goal selected, including any scheduled change. It explains when the new goal
 will apply. Only **Save changes** commits the selection. Cancel or Escape
 discards the draft and returns focus to the Settings button that opened it.
 
-Dark is the default appearance. Settings also offers Light and System, which
-follows the device. The preference is local to this browser and independent of
-reading backups and cloud profiles. Open tabs share the latest preference.
-Only navigation and the Apple Books
-shortcut use translucent glass. They fall back to solid surfaces when the browser
-reports reduced transparency, increased contrast or lacks backdrop filters.
-The tab highlight moves only when the reader allows motion.
+Dark is the default appearance. On Welcome, readers can tap or slide between
+Dark and Light without changing their chapter selection. The choice applies
+immediately. Settings also offers System, which follows the device. Welcome
+shows the current device palette while System is active. The preference is
+local to this browser and independent of reading backups and cloud profiles.
+Open tabs share the latest preference.
+
+Navigation, the Apple Books shortcut, the chapter presets and the Welcome
+appearance switch use translucent glass. They fall back to solid surfaces
+when the browser reports reduced transparency, increased contrast or lacks
+backdrop filters. Selection highlights move only when the reader allows motion.
 
 The final planned row of a completed list offers a continuation control. Opening it reveals
 the next three consecutive references without changing progress. Opening

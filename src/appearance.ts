@@ -3,12 +3,23 @@ import { localStorageNamespace } from "./qa-preview.js";
 // Appearance belongs to this browser, independently of the active reading profile.
 const key = `${localStorageNamespace}horner-next-ten-appearance`;
 const lightQuery = "(prefers-color-scheme: light)";
+const paletteListeners = new Set<() => void>();
+
+export function subscribeToPalette(listener: () => void) {
+  paletteListeners.add(listener);
+  return () => { paletteListeners.delete(listener); };
+}
+
+export function currentPalette() {
+  return document.documentElement.dataset.palette === "light" ? "light" : "dark";
+}
 
 function updateBrowserColor() {
   const theme = document.documentElement.dataset.theme;
   const light = theme === "light" || (theme === "system" && window.matchMedia(lightQuery).matches);
   document.documentElement.dataset.palette = light ? "light" : "dark";
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#ffffff" : "#0d0d0d");
+  for (const listener of paletteListeners) listener();
 }
 
 function readAppearance(event?: StorageEvent) {

@@ -14,6 +14,11 @@ PWA, which works offline after its first successful load. Reading needs no
 account; a verified Google sign-in adds cloud recovery and cross-device sync.
 New profiles start at Day 1, while existing progress is preserved.
 
+On the welcome screen, tap or slide between **Dark** and **Light** to
+preview either appearance without losing your chapter choice. Your browser
+remembers the selection. Choose **System** in **Settings → Appearance**
+to follow your device instead.
+
 Choose **2** to read from lists 1 and 2, then 3 and 4 on the next day
 you read. Choose **15** for two chapters each from the first five lists
 and one from every other list. The groups swap after each day with reading.
