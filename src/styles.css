@@ -1198,7 +1198,8 @@ button.history-card small { display: block; color: var(--muted); font-size: 13px
 @media (min-width: 600px) {
   html {
     --bar-padding: clamp(6px, 3svh - 6px, 16px);
-    --bar-height: calc(56px + 2 * var(--bar-padding) + env(safe-area-inset-top));
+    --bar-top: calc(var(--bar-padding) + env(safe-area-inset-top));
+    --bar-height: calc(56px + var(--bar-top) + var(--bar-padding));
     --reading-gap: clamp(12px, 5svh - 8px, 36px);
     scroll-padding-block: calc(var(--bar-height) + 8px) 20px;
   }
@@ -1207,7 +1208,7 @@ button.history-card small { display: block; color: var(--muted); font-size: 13px
     position: sticky;
     top: 0;
     z-index: 10;
-    padding-block: calc(var(--bar-padding) + env(safe-area-inset-top)) var(--bar-padding);
+    padding-block: var(--bar-top) var(--bar-padding);
     background: var(--canvas);
   }
   .sync-status { margin-left: 0; width: 126px; }
@@ -1245,6 +1246,12 @@ button.history-card small { display: block; color: var(--muted); font-size: 13px
     padding-bottom: calc(112px + env(safe-area-inset-bottom));
   }
   .app-shell:has(.toast) .history-spread { height: max(240px, 100dvh - var(--bar-height) - var(--reading-gap) - 110px); }
+}
+
+/* Safari already positions the sticky header below its collapsing URL bar.
+   Keep the extra safe area for standalone and fullscreen windows. */
+@media (min-width: 600px) and (display-mode: browser) {
+  html { --bar-top: var(--bar-padding); }
 }
 
 /* Let the summary scroll on windows too short to hold it. */

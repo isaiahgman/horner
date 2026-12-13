@@ -61,6 +61,41 @@ test("landscape keeps the chapter list in reach without scrolling past the illus
   }
 });
 
+test("collapsing browser chrome leaves the wide navigation and reading summary in place", async ({ page }) => {
+  // Playwright has no Safari URL bar. Vary only the inset reported to the app's CSS.
+  await page.route("**/*.css", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replaceAll("env(safe-area-inset-top)", "var(--test-top, 0px)");
+    await route.fulfill({ response, body });
+  });
+  await page.setViewportSize({ width: 954, height: 582 });
+  await openToday(page);
+  await page.evaluate(() => window.scrollTo(0, 160));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+
+  const measure = (inset: number) => page.evaluate((top) => {
+    const root = document.documentElement;
+    root.style.setProperty("--test-top", top + "px");
+    const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    return {
+      nav: rect(".bottom-nav").top,
+      bar: rect(".topbar").bottom,
+      summary: rect(".frontispiece").top,
+      scrollPadding: getComputedStyle(root).scrollPaddingTop,
+    };
+  }, inset);
+  const expanded = await measure(0);
+  expect(await measure(34)).toEqual(expanded);
+  await expectTappable(page.getByRole("button", { name: "Settings", exact: true }));
+  expect(await measure(0)).toEqual(expanded);
+
+  // The phone layout still needs the safe area above its non-sticky header.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const phone = await measure(0);
+  expect((await measure(34)).bar - phone.bar).toBeCloseTo(34);
+});
+
 test("open view keeps progress and navigation beside a scrolled reading", async ({ page }) => {
   await page.setViewportSize({ width: 713, height: 544 });
   await openToday(page);
