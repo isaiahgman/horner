@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import type { User } from "firebase/auth";
 
 import {
@@ -58,6 +58,7 @@ import {
 } from "./domain/state.js";
 
 import { isQaPreview, qaCommitSha, qaPrNumber } from "./qa-preview.js";
+import { HistoryView } from "./HistoryView.js";
 import { StoragePreference } from "./StoragePreference.js";
 import { saveAppearance } from "./appearance.js";
 
@@ -388,11 +389,24 @@ function AdditionalReadingPanel({
   readonly onUndo: (expectedCompletedCount: number) => void;
 }) {
   const panel = useRef<HTMLElement>(null);
-  // Move only on explicit reveal, never as a chapter changes under a tap.
+  const focusNext = useRef(false);
+  // Keep navigation changes separate from ordinary chapter taps.
   useLayoutEffect(() => {
-    const target = panel.current?.querySelector('.additional-check[aria-checked="false"]:enabled, .show-next-button');
-    target?.scrollIntoView({ block: "nearest" });
-  }, [listId, revealedCount]);
+    const root = panel.current;
+    if (!root) return;
+    if (showEarlier) {
+      root.querySelector(".additional-row")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const target = root.querySelector<HTMLButtonElement>(
+      '.additional-check[aria-checked="false"]:enabled, .show-next-button',
+    ) ?? root.querySelector<HTMLButtonElement>(".additional-check:enabled");
+    if (focusNext.current) {
+      focusNext.current = false;
+      target?.focus({ preventScroll: true });
+    }
+    (target?.closest(".additional-row") ?? target)?.scrollIntoView({ block: "nearest" });
+  }, [listId, revealedCount, showEarlier]);
   const completed = session.completedCounts[listId];
   const additional = additionalCompletedCount(session, listId);
   const boundedRevealed = Math.min(
@@ -435,13 +449,17 @@ function AdditionalReadingPanel({
           className="earlier-chapters-button"
           type="button"
           aria-expanded={showEarlier}
-          onClick={onToggleEarlier}
+          aria-controls={`${panelId}-chapters`}
+          onClick={() => {
+            focusNext.current = showEarlier;
+            onToggleEarlier();
+          }}
         >
           {showEarlier ? "Hide" : "Show"} {compactedCount} earlier additional {compactedCount === 1 ? "chapter" : "chapters"}
         </button>
       )}
 
-      <div className="additional-list">
+      <div className="additional-list" id={`${panelId}-chapters`}>
         {offsets.map((offset) => {
           const checked = offset < completed;
           const isLatestCompleted = checked && offset === completed - 1;
@@ -464,7 +482,10 @@ function AdditionalReadingPanel({
       </div>
 
       {canRevealNextBatch && (
-        <button className="show-next-button" type="button" onClick={onShowNext}>
+        <button className="show-next-button" type="button" onClick={() => {
+          focusNext.current = true;
+          onShowNext();
+        }}>
           Show next {nextBatchSize} {nextBatchSize === 1 ? "chapter" : "chapters"}
         </button>
       )}
@@ -482,31 +503,6 @@ function AdditionalReadingPanel({
         Collapse
       </button>
     </section>
-  );
-}
-
-const HISTORY_BATCH = 30;
-
-function HistoryCard({ session, children }: {
-  readonly session: ReadingSession;
-  readonly children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const additional = additionalCompletedCount(session);
-  return (
-    <details className="history-card" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
-        <span>
-          <strong>{formatDate(session.readingDate, true)}</strong>
-          <small>
-            {completedCount(session)} of 10 completed
-            {additional > 0 ? ` · +${additional} more` : ""}
-          </small>
-        </span>
-        <span className="history-toggle" aria-hidden="true" />
-      </summary>
-      {open && children}
-    </details>
   );
 }
 
@@ -570,7 +566,7 @@ function HistoryAdditionalReading({ session }: { readonly session: ReadingSessio
 export function App() {
   const [state, setState] = useState<ReadingState>();
   const [view, setView] = useState<View>("today");
-  const [historyLimit, setHistoryLimit] = useState(HISTORY_BATCH);
+  const focusHeading = useRef(false);
   const [notice, setNotice] = useState<{ text: string; kind: "message" | "reading" | "confirmation" } | null>(null);
   const setMessage = (text: string) => setNotice(text ? { text, kind: "message" } : null);
   const setReadingNotice = (text: string) => setNotice({ text, kind: "reading" });
@@ -616,6 +612,8 @@ export function App() {
   const cloudDataErrorRef = useRef(false);
   const mountedRef = useRef(true);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const importButtonRef = useRef<HTMLButtonElement>(null);
+  const returnFocusAfterPreview = useRef<ActiveProfileSnapshot | null>(null);
   const restoreDialog = useRef<HTMLDialogElement>(null);
   const [preview, setPreview] = useState<{
     profile: ActiveProfileSnapshot;
@@ -638,10 +636,21 @@ export function App() {
   );
 
   useLayoutEffect(() => {
-    if (!preview) return;
+    if (!preview) {
+      // The opener is disabled until the import releases its interaction lock.
+      const profile = returnFocusAfterPreview.current;
+      if (profile && !reconciling) {
+        returnFocusAfterPreview.current = null;
+        if (isActiveProfile(profile) && document.activeElement === document.body) {
+          importButtonRef.current?.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
     if (!isActiveProfile(preview.profile) || reloadRequired || !restoreDialog.current) {
       preview.decide(false);
     } else if (!restoreDialog.current.open) {
+      returnFocusAfterPreview.current = preview.profile;
       restoreDialog.current.showModal();
     }
   });
@@ -1145,7 +1154,6 @@ export function App() {
       unlockInteractions();
     }
     setReloadRequired(undefined);
-    setHistoryLimit(HISTORY_BATCH);
     setNotice((current) => current?.kind === "message" ? current : null);
     setStorageError("");
 
@@ -1297,10 +1305,12 @@ export function App() {
 
   useEffect(clearContinuation, [account?.uid, state?.activeSession.readingDate]);
 
-  const history = useMemo(
-    () => view === "history" ? state?.history.slice(-historyLimit).reverse() ?? [] : [],
-    [view, state?.history, historyLimit],
-  );
+  useLayoutEffect(() => {
+    if (focusHeading.current) {
+      document.querySelector<HTMLElement>("main h2")?.focus({ preventScroll: true });
+      focusHeading.current = false;
+    }
+  }, [view]);
 
   if (!state) {
     return (
@@ -1320,9 +1330,9 @@ export function App() {
 
   const navigate = (destination: View) => {
     if (view !== destination) {
+      focusHeading.current = true;
       setView(destination);
       if (notice?.kind !== "message") setNotice(null);
-      setHistoryLimit(HISTORY_BATCH);
     }
     window.scrollTo(0, 0);
   };
@@ -1640,7 +1650,7 @@ export function App() {
             <div className="frontispiece">
               <div className="session-heading">
                 <div>
-                  <h2>Today</h2>
+                  <h2 tabIndex={-1}>Today</h2>
                   <p>{formatDate(state.activeSession.readingDate)}</p>
                   <a
                     className="books-link"
@@ -1734,110 +1744,118 @@ export function App() {
         )}
 
         {view === "history" && (
-          <section className="secondary-view">
-            <h2>History</h2>
-            {history.length === 0 ? (
-              <div className="empty-state">Your completed reading days will appear here after the first rollover.</div>
-            ) : history.map((session) => (
-              <HistoryCard key={session.readingDate} session={session}>
+          <HistoryView key={account?.uid ?? "guest"} sessions={state.history} formatDate={formatDate}>
+            {(session) => (
+              <>
                 <SessionRows session={session} interactive={false} />
                 <HistoryAdditionalReading session={session} />
-              </HistoryCard>
-            ))}
-            {history.length < state.history.length && (
-              <button
-                className="show-next-button"
-                type="button"
-                onClick={() => setHistoryLimit((limit) => limit + HISTORY_BATCH)}
-              >
-                Show older days
-              </button>
+              </>
             )}
-          </section>
+          </HistoryView>
         )}
 
         {view === "settings" && (
           <section className="secondary-view settings-view">
-            <h2>Settings</h2>
-            {isQaPreview ? (
-            <div className="setting-card"><strong>Synthetic QA preview.</strong><p>Reading stays in this preview’s local guest profile. Cloud accounts and personal backup imports are disabled.</p></div>
-            ) : <div className={`setting-card cloud-card ${account ? "connected" : ""}`}>
-              {account ? (
-                <>
-                  <div><strong>{syncStatus === "saved" ? "Cloud protection is on." : "Signed in to cloud."}</strong><p>{account.email} · {syncStatus === "syncing" ? "Checking and saving…" : syncStatus === "offline" ? "Cloud unavailable" : syncStatus === "error" ? "Cloud copy could not be read. This device did not upload changes." : reloadRequired === "setup" ? "Reload to finish backup setup" : syncStatus === "denied" ? "Another cloud version needs review" : "All changes saved"}</p><p>Only this verified Google account can read the cloud copy.</p></div>
-                  {(syncStatus === "offline" || syncStatus === "error") && <button type="button" onClick={() => void requestCloudReconciliation()} disabled={reconciling}>Retry cloud</button>}
-                  <button type="button" onClick={signOut} disabled={reconciling}>Sign out</button>
-                </>
+            <h2 tabIndex={-1}>Settings</h2>
+            <div className="settings-reading">
+              {isQaPreview ? (
+                <div className="setting-card cloud-card">
+                  <strong>Synthetic QA preview.</strong>
+                  <p>Reading stays in this preview’s local guest profile. Cloud accounts and personal backup imports are disabled.</p>
+                </div>
               ) : (
-                <>
-                  <div><strong>{syncStatus === "denied" ? "Cloud access needs attention." : "Protect your progress"}</strong><p>Sign in with Google to back up your reading and pick up on another device.</p></div>
-                  <button className="primary-button" type="button" onClick={signIn} disabled={reconciling}>{reconciling && !preview ? "Checking cloud…" : "Sign in with Google"}</button>
-                </>
+                <div className={`setting-card cloud-card ${account ? "connected" : ""}`}>
+                  {account ? (
+                    <>
+                      <div>
+                        <strong>{syncStatus === "saved" ? "Cloud protection is on." : "Signed in to cloud."}</strong>
+                        <p>{account.email} · {syncStatus === "syncing" ? "Checking and saving…" : syncStatus === "offline" ? "Cloud unavailable" : syncStatus === "error" ? "Cloud copy could not be read. This device did not upload changes." : reloadRequired === "setup" ? "Reload to finish backup setup" : syncStatus === "denied" ? "Another cloud version needs review" : "All changes saved"}</p>
+                        <p>Only this verified Google account can read the cloud copy.</p>
+                      </div>
+                      {(syncStatus === "offline" || syncStatus === "error") && (
+                        <button type="button" onClick={() => void requestCloudReconciliation()} disabled={reconciling}>Retry cloud</button>
+                      )}
+                      <button type="button" onClick={signOut} disabled={reconciling}>Sign out</button>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <strong>{syncStatus === "denied" ? "Cloud access needs attention." : "Protect your progress"}</strong>
+                        <p>Back up your reading and sync across devices.</p>
+                      </div>
+                      <button className="primary-button" type="button" onClick={signIn} disabled={reconciling}>
+                        {reconciling && !preview ? "Checking cloud…" : "Sign in with Google"}
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
-            </div>}
-            <div className="setting-card preference">
-              <label htmlFor="appearance">Appearance</label>
-              <select
-                id="appearance"
-                defaultValue={document.documentElement.dataset.theme}
-                onChange={(event) => {
-                  if (!saveAppearance(event.currentTarget.value)) {
-                    setMessage("Appearance changed for this session only. Your browser couldn’t save it.");
-                  }
-                }}
-              >
-                <option value="dark">Dark</option>
-                <option value="light">Light</option>
-                <option value="system">System</option>
-              </select>
-            </div>
-            <div className="setting-card preference">
-              <label htmlFor="rollover">Reading day begins</label>
-              <select
-                id="rollover"
-                value={state.settings.rolloverHour}
-                disabled={reconciling}
-                onChange={(event) => {
-                  const current = stateRef.current;
-                  if (current) {
-                    const configured = setReadingSettings(current, {
-                      ...current.settings,
-                      rolloverHour: Number(event.target.value),
-                    });
-                    persistState(rolloverIfNeeded(configured, new Date()));
-                  }
-                }}
-              >
-                {Array.from({ length: 24 }, (_, hour) => (
-                  <option key={hour} value={hour}>{formatHour(hour)}</option>
-                ))}
-              </select>
-            </div>
-            <section className="setting-card backup-settings" aria-labelledby="backup-title">
-              <div>
-                <h3 id="backup-title">Backup and storage</h3>
-                <p>{isQaPreview ? "Export synthetic test progress only. Do not use this temporary preview for personal reading." : "Save your progress to a JSON file or restore it from one."}</p>
+              <div className="setting-card preference">
+                <label htmlFor="appearance">Appearance</label>
+                <select
+                  id="appearance"
+                  defaultValue={document.documentElement.dataset.theme}
+                  onChange={(event) => {
+                    if (!saveAppearance(event.currentTarget.value)) {
+                      setMessage("Appearance changed for this session only. Your browser couldn’t save it.");
+                    }
+                  }}
+                >
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                  <option value="system">System</option>
+                </select>
               </div>
-              <div className="backup-actions">
-                <button type="button" onClick={exportBackup}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 15V3m-5 5 5-5 5 5M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1" />
-                  </svg>
-                  Export JSON backup
-                </button>
-                {!isQaPreview && <>
-                  <button type="button" onClick={() => importInputRef.current?.click()} disabled={reconciling}>
+              <div className="setting-card preference">
+                <label htmlFor="rollover">Reading day begins</label>
+                <select
+                  id="rollover"
+                  value={state.settings.rolloverHour}
+                  disabled={reconciling}
+                  onChange={(event) => {
+                    const current = stateRef.current;
+                    if (current) {
+                      const configured = setReadingSettings(current, {
+                        ...current.settings,
+                        rolloverHour: Number(event.target.value),
+                      });
+                      persistState(rolloverIfNeeded(configured, new Date()));
+                    }
+                  }}
+                >
+                  {Array.from({ length: 24 }, (_, hour) => (
+                    <option key={hour} value={hour}>{formatHour(hour)}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="settings-data">
+              <section className="setting-card backup-settings" aria-labelledby="backup-title">
+                <div>
+                  <h3 id="backup-title">Backup and storage</h3>
+                  <p>{isQaPreview ? "Export synthetic test progress only. Do not use this temporary preview for personal reading." : "Save or restore your progress with a JSON file."}</p>
+                </div>
+                <div className="backup-actions">
+                  <button type="button" onClick={exportBackup}>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" />
+                      <path d="M12 15V3m-5 5 5-5 5 5M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1" />
                     </svg>
-                    Import JSON backup
+                    Export JSON backup
                   </button>
-                  <input ref={importInputRef} hidden type="file" accept="application/json,.json" onChange={importBackup} />
-                </>}
-                <StoragePreference />
-              </div>
-            </section>
-            <button className="danger-button" type="button" onClick={reset} disabled={reconciling}>Reset to Day 1</button>
+                  {!isQaPreview && <>
+                    <button ref={importButtonRef} type="button" onClick={() => importInputRef.current?.click()} disabled={reconciling}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" />
+                      </svg>
+                      Import JSON backup
+                    </button>
+                    <input ref={importInputRef} hidden type="file" accept="application/json,.json" onChange={importBackup} />
+                  </>}
+                  <StoragePreference />
+                </div>
+              </section>
+              <button className="danger-button" type="button" onClick={reset} disabled={reconciling}>Reset to Day 1</button>
+            </div>
           </section>
         )}
       </main>

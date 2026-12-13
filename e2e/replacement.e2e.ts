@@ -123,6 +123,7 @@ test("a backup can be previewed and cancelled without saving or downloading", as
     else await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Import JSON backup" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Import JSON backup" })).toBeFocused();
   }
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1" })).toBeChecked();
