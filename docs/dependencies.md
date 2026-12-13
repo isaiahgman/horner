@@ -6,6 +6,7 @@ Includes type and lazy imports under `src`. See the [audit](architecture-audit.m
 ```mermaid
 graph LR
   m_App_tsx["App.tsx"]
+  m_AppearanceSlider_tsx["AppearanceSlider.tsx"]
   m_Engraving_tsx["Engraving.tsx"]
   m_HistoryView_tsx["HistoryView.tsx"]
   m_PlanPicker_tsx["PlanPicker.tsx"]
@@ -13,7 +14,6 @@ graph LR
   m_RecoveryView_tsx["RecoveryView.tsx"]
   m_StoragePreference_tsx["StoragePreference.tsx"]
   m_TodayView_tsx["TodayView.tsx"]
-  m_WelcomeAppearance_tsx["WelcomeAppearance.tsx"]
   m_appearance_ts["appearance.ts"]
   m_data_cloud_codec_ts["data/cloud-codec.ts"]
   m_data_cloud_config_ts["data/cloud-config.ts"]
@@ -31,6 +31,7 @@ graph LR
   m_pwa_updates_ts["pwa-updates.ts"]
   m_qa_preview_ts["qa-preview.ts"]
   m_reading_format_ts["reading-format.ts"]
+  m_App_tsx --> m_AppearanceSlider_tsx
   m_App_tsx --> m_HistoryView_tsx
   m_App_tsx --> m_PlanPicker_tsx
   m_App_tsx --> m_RecoveryView_tsx
@@ -48,12 +49,14 @@ graph LR
   m_App_tsx --> m_domain_state_ts
   m_App_tsx --> m_qa_preview_ts
   m_App_tsx --> m_reading_format_ts
+  m_AppearanceSlider_tsx --> m_appearance_ts
   m_HistoryView_tsx --> m_ReadingRows_tsx
   m_HistoryView_tsx --> m_domain_lists_ts
   m_HistoryView_tsx --> m_domain_state_ts
   m_HistoryView_tsx --> m_reading_format_ts
+  m_PlanPicker_tsx --> m_AppearanceSlider_tsx
   m_PlanPicker_tsx --> m_Engraving_tsx
-  m_PlanPicker_tsx --> m_WelcomeAppearance_tsx
+  m_PlanPicker_tsx --> m_appearance_ts
   m_PlanPicker_tsx --> m_domain_lists_ts
   m_PlanPicker_tsx --> m_domain_state_ts
   m_PlanPicker_tsx --> m_qa_preview_ts
@@ -68,7 +71,6 @@ graph LR
   m_TodayView_tsx --> m_domain_lists_ts
   m_TodayView_tsx --> m_domain_state_ts
   m_TodayView_tsx --> m_reading_format_ts
-  m_WelcomeAppearance_tsx --> m_appearance_ts
   m_appearance_ts --> m_qa_preview_ts
   m_data_cloud_codec_ts --> m_domain_backup_ts
   m_data_cloud_codec_ts --> m_domain_lists_ts

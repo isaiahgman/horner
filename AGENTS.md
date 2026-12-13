@@ -50,7 +50,8 @@ Firebase, browser APIs, or implicit clock access in domain code.
   Keep guest progress and each Firebase UID in separate local profiles.
   Pass the original previous state object into guarded writes. Submit changes
   to cloud only after local acceptance. Test cross-tab behavior with
-  `e2e/concurrent-reading.e2e.ts` and journal replay with `database.test.ts`.
+  `e2e/concurrent-reading.e2e.ts` and `e2e/interrupted-recovery.e2e.ts`.
+  Cover journal replay, stale choices and scoped archives in `database.test.ts`.
 - Firestore is the durable recovery/synchronization copy after Google sign-in.
   Signing out must switch to the guest profile and hide the signed-in profile
   from the application UI without deleting it.

@@ -1,6 +1,6 @@
 # Horner architecture audit
 
-Baseline [da6cea1](https://github.com/isaiahgman/horner/commit/da6cea1) ·
+Baseline [ab8531a](https://github.com/isaiahgman/horner/commit/ab8531a) ·
 [Current module map](architecture.md#system-shape) ·
 [Current dependency diagram](dependencies.md) ·
 [Original diagram](#original-dependency-diagram)
@@ -49,8 +49,9 @@ setup and recovery. That is the whole merge, an upper bound on feature scope.
 It reduced new goals to 1–30 while preserving archived goals through 100.
 It also protected provisional accounts and stale welcome tabs. [PR 47](https://github.com/isaiahgman/horner/pull/47)
 reused the welcome picker in Settings. [PR 48](https://github.com/isaiahgman/horner/pull/48)
-added a Welcome appearance control. The comparison below includes all three
-changes in its baseline. The picker, settings,
+added a Welcome appearance control. [PR 49](https://github.com/isaiahgman/horner/pull/49)
+shared the appearance slider with Settings. The baseline includes all four
+changes. The picker, settings,
 active plan, old backups, journal and cloud fields have different read and
 write constraints. The shared predicates accept the legacy limit only where
 callers explicitly request it.
@@ -79,14 +80,14 @@ never infer an old plan from current preferences.
 
 | Metric | Before | After |
 | --- | ---: | ---: |
-| Production TS/TSX modules | 21 | 25 |
-| Unique internal importer → dependency pairs | 46 | 61 |
+| Production TS/TSX modules | 21 | 26 |
+| Unique internal importer → dependency pairs | 48 | 67 |
 | Cycles including type and lazy edges | 0 | 0 |
-| Direct internal dependencies of App | 16 | 16 |
-| Direct consumers of state / lists | 9 / 7 | 12 / 10 |
-| App lines | 2,044 | 1,454 |
+| Direct internal dependencies of App | 17 | 18 |
+| Direct consumers of state / lists | 9 / 7 | 13 / 11 |
+| App lines | 2,037 | 1,524 |
 
-The extra edges expose dependencies of the extracted views and device journal. The
+The extra edges expose dependencies of the extracted views, recovery screen and device journal. The
 gain is isolation. A History detail edit can now stay in History and shared
 rows without entering account setup. App still has high fan-out. The engine
 and list topology have high fan-in, so changing a ubiquitous field still
@@ -132,14 +133,21 @@ the first of two taps, a stale journal, failed replay and a subsequent retry.
 Browser tests cover both guest cases, an authenticated tap, a delayed first
 cloud read and retry after a failed device transaction.
 
+A follow-up reproduced a different failure in both guest and account profiles.
+Two interrupted tabs could leave equally eligible journals. Reading the
+first and clearing both erased an edit. The [recovery flow](architecture.md#choosing-between-interrupted-writes)
+now preserves each distinct copy and lets the reader decide. Browser tests
+parse the downloads, check sign-out isolation, race two choices and verify
+that deleting an archive leaves the active profile intact.
+
 ## Residual risks and triggers for further work
 
 1. **Competing writers.** Refresh all open tabs on upgrade. Older versions
    sharing the same IndexedDB table can still write without the guard.
-   Separate offline devices and simultaneous crashes have no merge protocol.
-   Consider operation-level merging only if simultaneous editing becomes a
-   product requirement. The current behavior preserves one committed copy
-   and asks a live, stale reader to reload.
+   Separate offline devices have no merge protocol. Consider operation-level
+   merging only if simultaneous editing becomes a product requirement.
+   Recovery depends on browser storage retaining the journals. Download
+   important recovered copies before clearing browser data.
 2. **Profile orchestration.** App retains interaction locks, auth generations,
    pending writes, replacement dialogs and Settings. The shared harness
    still observes React internals. For the next sync change, add a synthetic
@@ -174,13 +182,13 @@ the original graph, covered Settings deferral and verified that revealed
 chapters survive navigation. Independent review of the concurrency change
 caught retry and sync-status edge cases before final verification. The
 diagram check then caught the new appearance dependency in the proposed
-merge with PR 48. We regenerated both diagrams on the new base.
+merge with PR 48 and again with PR 49. We regenerated both diagrams on the new base.
 
 | Local gate on the revised code | Result |
 | --- | --- |
-| `npm run check` | 25 modules, current graph, strict compiler, 290 passing Vitest cases including five architecture fixtures |
+| `npm run check` | 26 modules, current graph, strict compiler, 305 passing Vitest cases including five architecture fixtures |
 | `npm run test:rules` | 22 passed separately in the demo emulator with Java 21 and Firebase CLI 15.26.0. These are skipped in ordinary Vitest runs. |
-| Production build and browser suites | Build passed. 62 cases per browser passed without retries on the PR 47 base. The final PR gate runs 65 cases each on Chromium and WebKit including the three new Welcome cases. |
+| Production build and browser suites | Build passed. The PR gate runs 69 cases each on Chromium and WebKit, including three interrupted recovery cases. |
 | Isolated QA build | Build passed. Four browser cases passed. Publisher validation accepted all 20 static files using local test metadata. |
 | Release and publisher safeguards | 37 release and 33 QA Python tests passed |
 | Dependency and patch hygiene | `npm audit` reported zero vulnerabilities. No lockfile changes. `git diff --check` passed. |
@@ -212,17 +220,17 @@ these checks.
 
 ## Original dependency diagram
 
-Frozen at `da6cea1`. Arrows point from importer to dependency.
+Frozen at `ab8531a`. Arrows point from importer to dependency.
 [Compare the generated current diagram](dependencies.md).
 
 ```mermaid
 graph LR
   m_App_tsx["App.tsx"]
+  m_AppearanceSlider_tsx["AppearanceSlider.tsx"]
   m_Engraving_tsx["Engraving.tsx"]
   m_HistoryView_tsx["HistoryView.tsx"]
   m_PlanPicker_tsx["PlanPicker.tsx"]
   m_StoragePreference_tsx["StoragePreference.tsx"]
-  m_WelcomeAppearance_tsx["WelcomeAppearance.tsx"]
   m_appearance_ts["appearance.ts"]
   m_data_cloud_codec_ts["data/cloud-codec.ts"]
   m_data_cloud_config_ts["data/cloud-config.ts"]
@@ -238,6 +246,7 @@ graph LR
   m_main_tsx["main.tsx"]
   m_pwa_updates_ts["pwa-updates.ts"]
   m_qa_preview_ts["qa-preview.ts"]
+  m_App_tsx --> m_AppearanceSlider_tsx
   m_App_tsx --> m_Engraving_tsx
   m_App_tsx --> m_HistoryView_tsx
   m_App_tsx --> m_PlanPicker_tsx
@@ -254,13 +263,14 @@ graph LR
   m_App_tsx --> m_domain_lists_ts
   m_App_tsx --> m_domain_state_ts
   m_App_tsx --> m_qa_preview_ts
+  m_AppearanceSlider_tsx --> m_appearance_ts
   m_HistoryView_tsx --> m_domain_state_ts
+  m_PlanPicker_tsx --> m_AppearanceSlider_tsx
   m_PlanPicker_tsx --> m_Engraving_tsx
-  m_PlanPicker_tsx --> m_WelcomeAppearance_tsx
+  m_PlanPicker_tsx --> m_appearance_ts
   m_PlanPicker_tsx --> m_domain_lists_ts
   m_PlanPicker_tsx --> m_domain_state_ts
   m_PlanPicker_tsx --> m_qa_preview_ts
-  m_WelcomeAppearance_tsx --> m_appearance_ts
   m_appearance_ts --> m_qa_preview_ts
   m_data_cloud_codec_ts --> m_domain_backup_ts
   m_data_cloud_codec_ts --> m_domain_lists_ts

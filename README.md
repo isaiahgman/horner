@@ -50,6 +50,11 @@ Tap **Read** there if prompted and use the book’s contents to find the chapter
   choice. Avoid editing the same account on two offline devices at once.
 - If another tab saves first, select **Reload** to reopen that progress,
   then retry your change. Refresh all open tabs after updating the app.
+- If tabs close with different unsaved changes, **Choose a reading copy**
+  lets you compare them, download backups and choose where to continue.
+  **Settings → Recovered copies** keeps those backups on this device for
+  the same guest or account. Download any you want to keep before clearing
+  browser data. You can delete a copy without changing your reading.
 - Clearing browser data removes the local copy. Successfully synced progress
   can be restored by signing in with the same Google account. Guest-only or
   unsynced changes can be lost. Export JSON for an independent backup. Review

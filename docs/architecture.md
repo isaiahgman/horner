@@ -20,13 +20,14 @@ Keep one deployable PWA. Modules hide different reasons to change. See
 | State machine | `src/domain/state.ts` | Day 1 defaults, reading-date calculation, rotating daily plans, contiguous continuation counts, cursor advancement, correction, and reset |
 | Backup contract | `src/domain/backup.ts` | Normalize old versions, reject invalid timelines and apply file-only recovery checks with supplied time |
 | Local persistence | `src/data/database.ts`, `device-journal.ts` | Scoped IndexedDB transactions and crash recovery for guest and UID profiles |
+| Interrupted edits | `src/RecoveryView.tsx` | Compare local alternatives, download JSON and manage recovered copies in Settings |
 | Cloud codec | `src/data/cloud-codec.ts` | Validated compact encoding for the atomic Firestore backup and cloud-schema migration |
 | Cloud sync | `src/data/cloud.ts` | Google sign-in, server I/O, transactional create and a memory-only Firestore cache |
 | Reader links | `src/domain/bible-links.ts` | Validated ESV.org chapter URLs |
 | Account and copy selection | `src/data/cloud-config.ts`, `reconcile.ts` | Minimal account shape, error classification, copy precedence, conflict policy and rollover after selection |
 | App shell | `src/App.tsx` | Own active profile, coordinate async work, persist transitions, navigate, show Settings and manage recovery |
 | Today and History | `src/TodayView.tsx`, `HistoryView.tsx`, `ReadingRows.tsx` | Today owns continuation behavior, History owns day selection and read-only details, both use the same chapter rows |
-| Preferences | `src/PlanPicker.tsx`, `WelcomeAppearance.tsx`, `StoragePreference.tsx`, `appearance.ts` | Plan input, browser storage grant and device-local theme |
+| Preferences | `src/PlanPicker.tsx`, `AppearanceSlider.tsx`, `StoragePreference.tsx`, `appearance.ts` | Plan input, browser storage grant and device-local theme |
 | Startup | `src/main.tsx`, `pwa-updates.ts` | Mount React, initialize appearance and manage service worker updates |
 | Access control | `firestore.rules` | Verified-Google identity and matching-UID enforcement |
 | Deployment | `.github/workflows/deploy-pages.yml` | Verification, Firestore rules deployment, and GitHub Pages publication |
@@ -178,9 +179,8 @@ between an edit and the snapshot the reader saw.
 - Opening a profile reads the durable record and applies any valid replay
   or migration inside one IndexedDB transaction. Failed recovery keeps the
   journal available for retry. A failed read defers replay of every format.
-  localStorage cannot join the transaction. If two tabs both close before
-  either edit commits, only one competing branch can be recovered. Never
-  assume automatic merging across tabs or offline devices.
+  localStorage cannot join the transaction. A failed scan must never treat
+  a partial result as the only available copy.
 - IndexedDB version 3 copies every key to `appStateV3` in one upgrade
   transaction and leaves unsupported-version markers in `appState`.
   Existing records without a write token acquire one on their next write.
@@ -189,8 +189,37 @@ between an edit and the snapshot the reader saw.
   Older builds that already write `appStateV3` cannot enforce the new
   check. Refresh open tabs together when upgrading.
 
-See `e2e/concurrent-reading.e2e.ts` for two-tab examples and
-`src/data/database.test.ts` for interrupted writes and legacy migrations.
+### Choosing between interrupted writes
+
+Only v6 journals matching **both** the durable parent and active claim are
+eligible. One distinct normalized snapshot replays automatically. If several
+differ, storage preserves each one under
+`recovered:<scope>:<write token>` in the existing IndexedDB table. The token
+makes retries idempotent. This archive stays outside the live profile and
+cloud document. A later write from another tab can invalidate the pending
+choice without erasing copies already archived.
+
+1. After the archive transaction, `loadReadingState` signals
+   `DeviceRecoveryRequired`. App keeps the active state empty. The reader
+   can compare snapshots or download JSON without triggering rollover or
+   upload. Even if archiving fails, the original journals allow downloads.
+2. A choice starts a new write transaction. Recheck the parent, absence of
+   a claim and the complete set of eligible keys and values. Re-read the
+   chosen state from storage, ensure every copy is archived, and commit it
+   with a fresh device token. Clear only unchanged journals after commit.
+   If another tab won, reload. Failed writes leave the originals for retry.
+3. Reopen through normal guest or account activation. The selected device
+   copy keeps its reading revision, so the existing cloud comparison still
+   applies. During provisional account setup, archive competing journals
+   privately and continue the server check without picking a journal.
+   Recovered copies are hidden until setup finishes.
+4. Settings reads only the active profile's archive. A confirmed deletion
+   removes one archived record. It cannot reset reading or change a cloud
+   backup. Browser data removal clears the archive.
+
+See `e2e/concurrent-reading.e2e.ts` for stale writes,
+`e2e/interrupted-recovery.e2e.ts` for competing recovery screens, and
+`src/data/database.test.ts` for commit failures, replay and legacy migrations.
 
 ### Account recovery
 

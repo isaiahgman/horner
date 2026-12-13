@@ -221,6 +221,12 @@ durable offline store.
 - A reading mutation at or after a newly reached reading-day boundary first
   rolls the session forward and does not apply a stale control from the prior
   screen to a different chapter.
+- When two interrupted tabs leave different valid changes to the same
+  device copy, compare them before continuing. Offer JSON downloads and
+  keep each recovered copy under that profile in Settings. Deleting an
+  archived copy requires confirmation and leaves current progress intact.
+  Identical changes recover automatically. Reading and cloud uploads wait
+  for a decision. Account setup still requires its server check.
 - Guest progress is not silently merged into an existing account; both local
   profiles remain intact. Equal-revision divergence within one account still
   requires an explicit device-or-cloud choice.
