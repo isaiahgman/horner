@@ -39,7 +39,7 @@ describe("account changes during guest-adoption reconciliation", () => {
       expect(harness.saveCloud).not.toHaveBeenCalled();
       expect(harness.createCloud).not.toHaveBeenCalled();
       if (marker === "unchanged") {
-        expect(harness.replace).toHaveBeenCalledExactlyOnceWith(SCOPE_A, remote);
+        expect(harness.replace).toHaveBeenCalledExactlyOnceWith(SCOPE_A, remote, guest, pending.claimToken);
         expect(harness.clearAdoption).toHaveBeenCalledExactlyOnceWith(SCOPE_A, pending.claimToken);
       } else {
         expect(harness.replace).not.toHaveBeenCalled();

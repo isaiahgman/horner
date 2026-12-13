@@ -88,7 +88,10 @@ export function resolveLoadedCloudState(
   if (decision === "local") {
     selected = local;
     upload = true;
-  } else if (decision === "remote" || decision === "same") {
+  } else if (decision === "same") {
+    // Preserve the local snapshot so a refresh need not invalidate other tabs.
+    selected = local;
+  } else if (decision === "remote") {
     selected = loaded.state;
   } else if (policy.chooseConflict() === "local") {
     selected = rebaseReadingState(local, loaded.state.revision);

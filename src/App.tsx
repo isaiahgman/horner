@@ -13,6 +13,7 @@ import {
   commitReadingReplacement,
   createGuestIfAbsent,
   claimLegacyReadingState,
+  DeviceConflictError,
   GUEST_READING_STATE_SCOPE,
   loadReadingState,
   readExplicitSignInIntent,
@@ -59,6 +60,7 @@ import { AppearanceSlider } from "./AppearanceSlider.js";
 import { saveAppearance, type Appearance } from "./appearance.js";
 
 type View = "today" | "history" | "settings";
+type ReviewReason = "conflict" | "setup" | "device";
 type SyncStatus = "local" | "syncing" | "saved" | "offline" | "denied" | "error";
 
 const SYNC_LABELS = {
@@ -168,7 +170,7 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const [reloadRequired, setReloadRequired] = useState<"conflict" | "setup">();
+  const [reloadRequired, setReloadRequired] = useState<ReviewReason>();
   const [account, setAccount] = useState<CloudAccount | null>();
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
   const [setupPending, setSetupPending] = useState(false);
@@ -184,6 +186,7 @@ export function App() {
   const authGenerationRef = useRef(0);
   const cloudWriteRef = useRef(0);
   const localWriteRef = useRef(0);
+  const localSave = useRef<Promise<void> | undefined>(undefined);
   const activeCloudReconciliationRef = useRef<{
     readonly generation: number;
     readonly promise: Promise<void>;
@@ -200,7 +203,7 @@ export function App() {
   const authObserverUnsubscribeRef = useRef<(() => void) | undefined>(undefined);
   const authActionRef = useRef<"sign-in" | "sign-out" | undefined>(undefined);
   const pendingGuestAdoptionRef = useRef<PendingGuestAdoptionGuard | undefined>(undefined);
-  const cloudReviewRef = useRef(false);
+  const reviewRef = useRef(false);
   const cloudDataErrorRef = useRef(false);
   const mountedRef = useRef(true);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -276,9 +279,9 @@ export function App() {
     unlockInteractions();
   };
 
-  const requireCloudReview = (reason: "conflict" | "setup") => {
-    if (cloudReviewRef.current) return;
-    cloudReviewRef.current = true;
+  const requireReview = (reason: ReviewReason) => {
+    if (reviewRef.current) return;
+    reviewRef.current = true;
     setSyncStatus("denied");
     lockInteractions();
     setReloadRequired(reason);
@@ -299,7 +302,7 @@ export function App() {
       .catch(() => false);
     if (!isActiveProfile(profile)) return false;
     if (!cleared) {
-      requireCloudReview("setup");
+      requireReview("setup");
       return false;
     }
     clearPendingGuestAdoptionGuard(scope, candidate.claimToken);
@@ -309,7 +312,7 @@ export function App() {
 
   const submitCloudSave = (next: ReadingState) => {
     const user = accountRef.current;
-    if (!user || cloudDataErrorRef.current) return;
+    if (!user || cloudDataErrorRef.current || reviewRef.current) return;
     const userScope = userReadingStateScope(user.uid);
     if (pendingGuestAdoptionRef.current?.scope === userScope) {
       // Until a server read proves this account is new, guest-derived local
@@ -325,11 +328,12 @@ export function App() {
     // IndexedDB copy remains the durable offline source for later retries.
     void withCloudTimeout(loadCloudModule())
       .then((cloud) => {
-        if (generation !== authGenerationRef.current || accountRef.current?.uid !== userId) return;
+        if (generation !== authGenerationRef.current || accountRef.current?.uid !== userId || reviewRef.current) return;
         return cloud.saveCloudState(userId, next);
       })
       .then(() => {
         if (
+          !reviewRef.current && stateRef.current === next &&
           writeId === cloudWriteRef.current &&
           generation === authGenerationRef.current &&
           accountRef.current?.uid === userId
@@ -344,53 +348,47 @@ export function App() {
           accountRef.current?.uid !== userId
         ) return;
         if (isCloudPermissionError(error)) {
-          requireCloudReview("conflict");
+          requireReview("conflict");
         } else {
           setSyncStatus("offline");
         }
       });
   };
 
-  const submitLocalSave = (next: ReadingState) => {
-    const scope = storageScopeRef.current;
+  const persistState = (next: ReadingState, queueCloudSave = true) => {
+    const previous = stateRef.current;
+    if (!previous || next === previous || reviewRef.current) return;
+    const profile = captureActiveProfile();
     const writeId = ++localWriteRef.current;
-    // IndexedDB transactions are opened immediately and therefore retain
-    // invocation order even if React renders several quick taps together.
-    void saveReadingState(scope, next)
-      .then(() => {
-        if (
-          writeId === localWriteRef.current
-          && scope === storageScopeRef.current
-        ) setStorageError("");
-      })
-      .catch(() => {
-        if (
-          writeId === localWriteRef.current
-          && scope === storageScopeRef.current
-        ) {
-          setStorageError("This device could not save locally. Keep cloud protection on or export a backup before closing.");
-        }
-      });
-  };
-
-  const persistState = (next: ReadingState) => {
-    if (next === stateRef.current) return;
     stateRef.current = next;
     setState(next);
-    submitLocalSave(next);
-    submitCloudSave(next);
+    const uploading = profile.userId && queueCloudSave &&
+      !cloudDataErrorRef.current && !pendingGuestAdoptionRef.current;
+    if (uploading) setSyncStatus(navigator.onLine ? "syncing" : "offline");
+
+    // Render immediately. Submit only edits accepted by the scoped device
+    // transaction so a stale tab cannot race ahead of the cloud revision.
+    localSave.current = saveReadingState(profile.scope, next, previous)
+      .then(() => {
+        if (!isActiveProfile(profile)) return;
+        if (writeId === localWriteRef.current) setStorageError("");
+        if (queueCloudSave) submitCloudSave(next);
+      })
+      .catch((error: unknown) => {
+        if (!isActiveProfile(profile)) return;
+        if (error instanceof DeviceConflictError) {
+          requireReview("device");
+        } else if (writeId === localWriteRef.current) {
+          setStorageError("This device could not save locally. Export a backup before closing.");
+          if (uploading) setSyncStatus("offline");
+        }
+      });
   };
 
   const rolloverLocalState = (queueCloudSave = true) => {
     if (pendingGuestAdoptionRef.current?.claimToken) return;
     const current = stateRef.current;
-    if (!current) return;
-    const next = rolloverIfNeeded(current, new Date());
-    if (next === current) return;
-    stateRef.current = next;
-    setState(next);
-    submitLocalSave(next);
-    if (queueCloudSave) submitCloudSave(next);
+    if (current) persistState(rolloverIfNeeded(current, new Date()), queueCloudSave);
   };
 
   const requestCloudReconciliation = (
@@ -399,7 +397,7 @@ export function App() {
     if (!requestedUser || !stateRef.current) return Promise.resolve();
     const requestedScope = userReadingStateScope(requestedUser.uid);
     if (
-      cloudReviewRef.current ||
+      reviewRef.current ||
       accountRef.current?.uid !== requestedUser.uid ||
       storageScopeRef.current !== requestedScope
     ) return Promise.resolve();
@@ -422,6 +420,8 @@ export function App() {
     const profile = captureActiveProfile();
     const operation = (async () => {
       try {
+        await localSave.current;
+        if (!isActiveProfile(profile) || reviewRef.current) return;
         const cloud = await withCloudTimeout(loadCloudModule());
         if (!isActiveProfile(profile)) return;
         const previousClaim = pendingGuestAdoptionRef.current?.claimToken;
@@ -431,7 +431,7 @@ export function App() {
         // Another tab may have finished setup while this tab was offline.
         // Its scoped profile must be reopened before comparing revisions.
         if (previousClaim && previousClaim !== guestCandidate?.claimToken) {
-          requireCloudReview("setup");
+          requireReview("setup");
           return;
         }
         pendingGuestAdoptionRef.current = guestCandidate
@@ -463,10 +463,11 @@ export function App() {
         setState(resolved.state);
         let savedLocally = false;
         try {
-          await replaceReadingState(requestedScope, resolved.state);
+          await replaceReadingState(requestedScope, resolved.state, local, guestCandidate?.claimToken);
           savedLocally = true;
           if (isActiveProfile(profile)) setStorageError("");
-        } catch {
+        } catch (error) {
+          if (error instanceof DeviceConflictError) throw error;
           if (isActiveProfile(profile)) {
             setStorageError("Cloud progress opened, but this device could not save its local copy. Export a backup before closing.");
           }
@@ -502,18 +503,22 @@ export function App() {
           const remoteResolved = resolveLoadedCloudState(resolved.state, appeared, policy);
           stateRef.current = remoteResolved.state;
           setState(remoteResolved.state);
-          const stored = await replaceReadingState(requestedScope, remoteResolved.state)
-            .then(() => true, () => false);
+          const stored = await replaceReadingState(
+            requestedScope, remoteResolved.state, resolved.state, guestCandidate.claimToken,
+          ).then(() => true, () => false);
           if (!await finishGuestAdoption(profile, requestedScope, guestCandidate, stored)) return;
           if (remoteResolved.upload) submitCloudSave(remoteResolved.state);
           else setSyncStatus("saved");
           return;
         }
-        if (resolved.upload) submitCloudSave(resolved.state);
+        if (!savedLocally && resolved.upload) setSyncStatus("offline");
+        else if (resolved.upload) submitCloudSave(resolved.state);
         else setSyncStatus("saved");
       } catch (error) {
         if (!isActiveProfile(profile)) return;
-        if (isCloudDataError(error)) {
+        if (error instanceof DeviceConflictError) {
+          requireReview("device");
+        } else if (isCloudDataError(error)) {
           cloudDataErrorRef.current = true;
           setSyncStatus("error");
           setMessage("The cloud copy could not be read safely. This device copy was kept and was not uploaded.");
@@ -555,6 +560,7 @@ export function App() {
     // exactly once, so a stale initial auth event cannot unlock a newer one.
     lockInteractions();
     stateRef.current = undefined;
+    localSave.current = undefined;
     setState(undefined);
     setIncludeGuest(false);
     setWelcome(false);
@@ -597,12 +603,13 @@ export function App() {
       setState(current);
       if (!firstVisit && current !== stored) {
         try {
-          await replaceReadingState(GUEST_READING_STATE_SCOPE, current);
+          await replaceReadingState(GUEST_READING_STATE_SCOPE, current, stored);
           if (mountedRef.current && generation === authGenerationRef.current) {
             setStorageError("");
           }
-        } catch {
+        } catch (error) {
           if (mountedRef.current && generation === authGenerationRef.current) {
+            if (error instanceof DeviceConflictError) return requireReview("device");
             setStorageError("This device could not save guest progress. Sign in or export a backup before closing.");
           }
         }
@@ -700,8 +707,8 @@ export function App() {
     const generation = ++authGenerationRef.current;
     cloudWriteRef.current += 1;
     localWriteRef.current += 1;
-    if (cloudReviewRef.current) {
-      cloudReviewRef.current = false;
+    if (reviewRef.current) {
+      reviewRef.current = false;
       unlockInteractions();
     }
     setReloadRequired(undefined);
@@ -789,7 +796,7 @@ export function App() {
       refreshLocal: refreshReadingDate,
       shouldRefreshCloud: () => Boolean(
         !reconcilingRef.current &&
-        !cloudReviewRef.current &&
+        !reviewRef.current &&
         accountRef.current &&
         navigator.onLine,
       ),
@@ -809,7 +816,7 @@ export function App() {
       const user = accountRef.current;
       if (
         !user ||
-        cloudReviewRef.current ||
+        reviewRef.current ||
         (reconcilingRef.current && !activeCloudReconciliationRef.current)
       ) return;
       const generation = authGenerationRef.current;
@@ -856,6 +863,18 @@ export function App() {
       focusHeading.current = false;
     }
   }, [view]);
+
+  if (reloadRequired === "device") {
+    return (
+      <main className="loading">
+        <section className="setting-card" role="alert">
+          <h1>Progress changed in another tab</h1>
+          <p>Reload the saved reading on this device, then try your change again.</p>
+          <button type="button" onClick={() => window.location.reload()}>Reload</button>
+        </section>
+      </main>
+    );
+  }
 
   if (!state) {
     return (
@@ -986,7 +1005,7 @@ export function App() {
       // Keep our lock while the in-flight refresh selects the latest safety copy.
       const refresh = activeCloudReconciliationRef.current;
       if (refresh?.generation === profile.generation) await refresh.promise;
-      if (!isActiveProfile(profile) || cloudReviewRef.current) return;
+      if (!isActiveProfile(profile) || reviewRef.current) return;
       if (interactionLockCountRef.current !== 1) {
         setMessage("Wait for the current change to finish, then choose your backup again.");
         return;
@@ -995,20 +1014,21 @@ export function App() {
         throw new Error("That backup is too large to import.");
       }
       const backup = parseBackupJson(await file.text(), new Date());
-      if (!isActiveProfile(profile) || cloudReviewRef.current) return;
+      if (!isActiveProfile(profile) || reviewRef.current) return;
       const confirmed = await new Promise<boolean>((decide) => {
         setPreview({ profile, fileName: file.name, backup, decide });
       });
       setPreview(null);
-      if (!confirmed || !isActiveProfile(profile) || cloudReviewRef.current) return;
+      if (!confirmed || !isActiveProfile(profile) || reviewRef.current) return;
       const importedState = rolloverIfNeeded(backup, new Date());
       const current = stateRef.current;
       if (!current) return;
       downloadBackup(current, "-before-import");
       const imported = rebaseReadingState(importedState, current.revision);
       try {
-        await commitReadingReplacement(profile.scope, imported);
-      } catch {
+        await commitReadingReplacement(profile.scope, imported, current);
+      } catch (error) {
+        if (error instanceof DeviceConflictError && isActiveProfile(profile)) return requireReview("device");
         throw new Error("The backup could not be saved on this device. Your current reading was left unchanged.");
       }
       if (!isActiveProfile(profile)) return;
@@ -1040,7 +1060,7 @@ export function App() {
     try {
       downloadBackup(current, "-before-reset");
       const fresh = resetReadingState(current, new Date());
-      await commitReadingReplacement(profile.scope, fresh);
+      await commitReadingReplacement(profile.scope, fresh, current);
       if (!isActiveProfile(profile)) return;
       stateRef.current = fresh;
       setState(fresh);
@@ -1049,8 +1069,9 @@ export function App() {
       setStorageError("");
       submitCloudSave(fresh);
       setConfirmation("Progress reset to Day 1. A safety backup was downloaded.");
-    } catch {
+    } catch (error) {
       if (isActiveProfile(profile)) {
+        if (error instanceof DeviceConflictError) return requireReview("device");
         setMessage("Progress could not be reset. Your current reading was left unchanged.");
       }
     } finally {

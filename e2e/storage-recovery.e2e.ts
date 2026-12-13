@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { createInitialState, setCompletion } from "../src/domain/state.js";
-import { openToday } from "./helpers.js";
+import { expectNoPendingGuestWrite, openToday } from "./helpers.js";
 
 async function readGuestRecord(page: Page): Promise<unknown> {
   return page.evaluate(() => new Promise((resolve, reject) => {
@@ -29,9 +29,7 @@ test("a failed saved-profile read preserves IndexedDB and Retry restores the sam
   });
   // Ensure the successful writes are durable before simulating a later read
   // failure. A retained journal would legitimately recover the state instead.
-  await expect.poll(() => page.evaluate(() =>
-    localStorage.getItem("horner-next-ten-pending-v5:guest"),
-  )).toBeNull();
+  await expectNoPendingGuestWrite(page);
   const savedRecord = await readGuestRecord(page);
 
   await page.addInitScript(() => {
@@ -56,7 +54,7 @@ test("a failed saved-profile read preserves IndexedDB and Retry restores the sam
   await expect(page.getByRole("button", { name: "Import JSON backup" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Reset to Day 1" })).toHaveCount(0);
   expect(await readGuestRecord(page)).toEqual(savedRecord);
-  expect(await page.evaluate(() => localStorage.getItem("horner-next-ten-pending-v5:guest"))).toBeNull();
+  await expectNoPendingGuestWrite(page);
 
   await page.getByRole("button", { name: "Retry saved progress" }).click();
   await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1" })).toBeEnabled();
@@ -124,7 +122,7 @@ test("the v3 upgrade isolates old clients while retaining every scoped record", 
     records.map(({ id }) => ({ id, state: { version: 3 } })),
   ));
   expect(migrated.current).toEqual(expect.arrayContaining([
-    { id: "guest", state: guest },
+    { id: "guest", state: guest, writeToken: expect.stringMatching(/^[0-9a-f]{32}$/) },
     ...records.slice(1),
   ]));
   await page.reload();

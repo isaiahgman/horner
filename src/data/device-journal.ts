@@ -1,0 +1,92 @@
+import type { ReadingState } from "../domain/state.js";
+import { decodeCloudState, encodeCloudCurrent } from "./cloud-codec.js";
+
+// This version belongs only to the local record. The reading revision can
+// legitimately stay the same or decrease when restoring a cloud profile.
+export interface DeviceWrite {
+  readonly token: string;
+  readonly parents: readonly (string | null)[];
+  readonly claim: string | null;
+}
+
+export interface JournalEntry {
+  readonly storage: Storage;
+  readonly key: string;
+  readonly storedValue: string;
+}
+
+export interface PendingWrite extends JournalEntry {
+  readonly write: DeviceWrite;
+  readonly state: ReadingState;
+}
+
+export function discardEntry(entry: JournalEntry | undefined): boolean {
+  if (!entry) return false;
+  try {
+    if (entry.storage.getItem(entry.key) !== entry.storedValue) return false;
+    entry.storage.removeItem(entry.key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function stageWrite(
+  storage: Storage | undefined,
+  key: string,
+  write: DeviceWrite,
+  state: ReadingState,
+): JournalEntry | undefined {
+  if (!storage) return;
+  try {
+    const storedValue = JSON.stringify({ ...write, state: encodeCloudCurrent(state) });
+    storage.setItem(key, storedValue);
+    return { storage, key, storedValue };
+  } catch {
+    // Browser storage may be disabled or full. Still attempt IndexedDB.
+    return;
+  }
+}
+
+const token = /^[0-9a-f]{32}$/;
+function isParent(value: unknown): boolean {
+  return value === null || (typeof value === "string" &&
+    (token.test(value) || /^legacy:\d+$/.test(value)));
+}
+
+function decodeEntry(entry: JournalEntry): PendingWrite | undefined {
+  try {
+    const data = JSON.parse(entry.storedValue) as Record<string, unknown>;
+    if (typeof data.token !== "string" || !token.test(data.token) ||
+        !Array.isArray(data.parents) || !data.parents.every(isParent) ||
+        !(data.claim === null || (typeof data.claim === "string" && token.test(data.claim)))) {
+      return;
+    }
+    const write = { token: data.token, parents: data.parents, claim: data.claim };
+    return { ...entry, write, state: decodeCloudState(data.state) };
+  } catch {
+    return;
+  }
+}
+
+// A different key per burst means two tabs cannot replace or clean up each
+// other's uncommitted edits. Enumeration is confined to profile startup.
+export function pendingWrites(storage: Storage | undefined, prefix: string): PendingWrite[] {
+  if (!storage) return [];
+  const entries: PendingWrite[] = [];
+  try {
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const key = storage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const storedValue = storage.getItem(key);
+      if (storedValue === null) continue;
+      const entry = { storage, key, storedValue };
+      const pending = decodeEntry(entry);
+      if (pending) entries.push(pending);
+      else discardEntry(entry);
+    }
+  } catch {
+    // The durable profile is still available without localStorage.
+  }
+  return entries;
+}

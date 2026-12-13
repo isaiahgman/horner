@@ -1,5 +1,14 @@
 import { expect, type Page } from "@playwright/test";
 
+export const guestJournalPrefix = "horner-next-ten-pending-v6:guest:";
+
+export async function expectNoPendingGuestWrite(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(
+    (prefix) => Object.keys(localStorage).filter((key) => key.startsWith(prefix)),
+    guestJournalPrefix,
+  )).toEqual([]);
+}
+
 export async function openToday(page: Page, url = "/"): Promise<void> {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { level: 1, name: "Next Ten" })).toBeVisible();

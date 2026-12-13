@@ -19,6 +19,7 @@ graph LR
   m_data_cloud_refresh_events_ts["data/cloud-refresh-events.ts"]
   m_data_cloud_ts["data/cloud.ts"]
   m_data_database_ts["data/database.ts"]
+  m_data_device_journal_ts["data/device-journal.ts"]
   m_data_reconcile_ts["data/reconcile.ts"]
   m_domain_backup_ts["domain/backup.ts"]
   m_domain_bible_links_ts["domain/bible-links.ts"]
@@ -72,9 +73,12 @@ graph LR
   m_data_cloud_ts --> m_data_reconcile_ts
   m_data_cloud_ts --> m_domain_state_ts
   m_data_database_ts --> m_data_cloud_codec_ts
+  m_data_database_ts --> m_data_device_journal_ts
   m_data_database_ts --> m_domain_backup_ts
   m_data_database_ts --> m_domain_state_ts
   m_data_database_ts --> m_qa_preview_ts
+  m_data_device_journal_ts --> m_data_cloud_codec_ts
+  m_data_device_journal_ts --> m_domain_state_ts
   m_data_reconcile_ts --> m_domain_lists_ts
   m_data_reconcile_ts --> m_domain_state_ts
   m_domain_backup_ts --> m_domain_lists_ts

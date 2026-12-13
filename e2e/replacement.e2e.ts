@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { parseBackupJson, serializeBackup } from "../src/domain/backup.js";
 import { createInitialState, setCompletion } from "../src/domain/state.js";
-import { openToday } from "./helpers.js";
+import { expectNoPendingGuestWrite, openToday } from "./helpers.js";
 import { installSyntheticAccount } from "./synthetic-account.js";
 
 test.use({ serviceWorkers: "block", timezoneId: "UTC" });
@@ -70,9 +70,7 @@ for (const action of ["import", "reset"] as const) {
   test(`a rejected ${action} leaves guest reading intact after reload`, async ({ page }) => {
     await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
     await page.getByRole("button", { name: "Settings" }).click();
-    await expect.poll(() => page.evaluate(() =>
-      localStorage.getItem("horner-next-ten-pending-v5:guest"),
-    )).toBeNull();
+    await expectNoPendingGuestWrite(page);
 
     // Reject just the replacement. Ordinary saves and reload recovery still
     // use the browser's real IndexedDB and localStorage journal.
