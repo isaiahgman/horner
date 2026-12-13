@@ -343,6 +343,7 @@ test.describe("portable backup recovery", () => {
       const chooser = await fileChooserPromise;
       const safetyDownloadPromise = restoredPage.waitForEvent("download");
       await chooser.setFiles(exportedPath!);
+      await restoredPage.getByRole("button", { name: "Restore", exact: true }).click();
       const safetyDownload = await safetyDownloadPromise;
       const safetyPath = await safetyDownload.path();
       expect(safetyDownload.suggestedFilename()).toContain("-before-import.json");

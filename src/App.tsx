@@ -58,6 +58,7 @@ import {
 } from "./domain/state.js";
 
 import { isQaPreview, qaCommitSha, qaPrNumber } from "./qa-preview.js";
+import { StoragePreference } from "./StoragePreference.js";
 import { saveAppearance } from "./appearance.js";
 
 type View = "today" | "history" | "settings";
@@ -615,6 +616,13 @@ export function App() {
   const cloudDataErrorRef = useRef(false);
   const mountedRef = useRef(true);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const restoreDialog = useRef<HTMLDialogElement>(null);
+  const [preview, setPreview] = useState<{
+    profile: ActiveProfileSnapshot;
+    fileName: string;
+    backup: ReadingState;
+    decide: (confirmed: boolean) => void;
+  } | null>(null);
 
   const captureActiveProfile = (): ActiveProfileSnapshot => ({
     generation: authGenerationRef.current,
@@ -628,6 +636,15 @@ export function App() {
     && profile.scope === storageScopeRef.current
     && profile.userId === (accountRef.current?.uid ?? null)
   );
+
+  useLayoutEffect(() => {
+    if (!preview) return;
+    if (!isActiveProfile(preview.profile) || reloadRequired || !restoreDialog.current) {
+      preview.decide(false);
+    } else if (!restoreDialog.current.open) {
+      restoreDialog.current.showModal();
+    }
+  });
 
   const clearPendingGuestAdoptionGuard = (
     scope: UserReadingStateScope,
@@ -1315,7 +1332,7 @@ export function App() {
   const syncLabel = isQaPreview ? "QA preview"
     : reloadRequired === "setup" ? "Backup setup paused"
     : reloadRequired ? "Cloud version needs review"
-    : reconciling ? "Checking cloud backup…"
+    : reconciling && !preview ? "Checking cloud backup…"
     : syncStatus === "denied" ? "Cloud access denied"
     : account ? SYNC_LABELS[syncStatus]
     : "Device only";
@@ -1449,11 +1466,14 @@ export function App() {
       if (file.size > MAX_BACKUP_FILE_BYTES) {
         throw new Error("That backup is too large to import.");
       }
-      const importedState = rolloverIfNeeded(
-        parseBackupJson(await file.text(), new Date()),
-        new Date(),
-      );
-      if (!isActiveProfile(profile)) return;
+      const backup = parseBackupJson(await file.text(), new Date());
+      if (!isActiveProfile(profile) || cloudReviewRef.current) return;
+      const confirmed = await new Promise<boolean>((decide) => {
+        setPreview({ profile, fileName: file.name, backup, decide });
+      });
+      setPreview(null);
+      if (!confirmed || !isActiveProfile(profile) || cloudReviewRef.current) return;
+      const importedState = rolloverIfNeeded(backup, new Date());
       const current = stateRef.current;
       if (!current) return;
       downloadBackup(current, "-before-import");
@@ -1505,15 +1525,6 @@ export function App() {
       }
     } finally {
       unlockInteractions();
-    }
-  };
-
-  const requestPersistentStorage = async () => {
-    try {
-      const granted = await navigator.storage?.persist?.();
-      setMessage(granted ? "This device granted persistent storage." : "Keep regular JSON backups on this device.");
-    } catch {
-      setMessage("This browser could not change its storage setting. Cloud protection and JSON backups still work.");
     }
   };
 
@@ -1760,7 +1771,7 @@ export function App() {
               ) : (
                 <>
                   <div><strong>{syncStatus === "denied" ? "Cloud access needs attention." : "Protect your progress"}</strong><p>Sign in with Google to back up your reading and pick up on another device.</p></div>
-                  <button className="primary-button" type="button" onClick={signIn} disabled={reconciling}>{reconciling ? "Checking cloud…" : "Sign in with Google"}</button>
+                  <button className="primary-button" type="button" onClick={signIn} disabled={reconciling}>{reconciling && !preview ? "Checking cloud…" : "Sign in with Google"}</button>
                 </>
               )}
             </div>}
@@ -1789,10 +1800,11 @@ export function App() {
                 onChange={(event) => {
                   const current = stateRef.current;
                   if (current) {
-                    persistState(setReadingSettings(current, {
+                    const configured = setReadingSettings(current, {
                       ...current.settings,
                       rolloverHour: Number(event.target.value),
-                    }));
+                    });
+                    persistState(rolloverIfNeeded(configured, new Date()));
                   }
                 }}
               >
@@ -1822,18 +1834,44 @@ export function App() {
                   </button>
                   <input ref={importInputRef} hidden type="file" accept="application/json,.json" onChange={importBackup} />
                 </>}
-                <button type="button" onClick={requestPersistentStorage}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM8.5 12l2.5 2.5 5-5" />
-                  </svg>
-                  Request persistent storage
-                </button>
+                <StoragePreference />
               </div>
             </section>
             <button className="danger-button" type="button" onClick={reset} disabled={reconciling}>Reset to Day 1</button>
           </section>
         )}
       </main>
+
+      {preview && (
+        <dialog
+          ref={restoreDialog}
+          className="restore-dialog"
+          aria-labelledby="restore-title"
+          aria-describedby="restore-impact"
+          onCancel={() => preview.decide(false)}
+        >
+          <h2 id="restore-title">Restore this backup?</h2>
+          <p className="restore-file">{preview.fileName}</p>
+          <div className="restore-summary">
+            <strong>{formatDate(preview.backup.activeSession.readingDate, true)}</strong>
+            <span>{completedCount(preview.backup.activeSession)} of 10 completed
+              {additionalCompletedCount(preview.backup.activeSession) > 0 &&
+                ` · +${additionalCompletedCount(preview.backup.activeSession)} more`}
+            </span>
+            <span>{preview.backup.history.length} {preview.backup.history.length === 1 ? "day" : "days"} in History</span>
+          </div>
+          <p id="restore-impact">
+            {preview.profile.userId
+              ? "This replaces your reading progress and settings on this device and syncs them to your account."
+              : "This replaces your guest reading progress and settings on this device."}
+            {" "}A safety copy will download first.
+          </p>
+          <div className="restore-actions">
+            <button type="button" onClick={() => preview.decide(false)}>Cancel</button>
+            <button type="button" onClick={() => preview.decide(true)}>Restore</button>
+          </div>
+        </dialog>
+      )}
 
       {(reloadRequired || notice) && (
         <div className="toast" role="status" aria-live="polite">

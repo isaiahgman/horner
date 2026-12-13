@@ -44,6 +44,7 @@ test("history loads recent summaries first and mounts chapters only on demand", 
   await page.locator('input[type="file"]').setInputFiles({
     name: "history.json", mimeType: "application/json", buffer: Buffer.from(serializeBackup(state)),
   });
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByText("Backup restored.")).toBeVisible();
   await page.getByRole("button", { name: "History", exact: true }).click();
   const days = page.locator(".history-card");
@@ -75,6 +76,7 @@ test("a valid same-day restore replaces the error and clears old continuation co
   await selectBackup("{");
   await expect(page.getByText(/not valid JSON/)).toBeVisible();
   await selectBackup(serializeBackup(createInitialState(now)));
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByText("Backup restored.")).toBeVisible();
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();

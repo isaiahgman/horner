@@ -761,12 +761,12 @@ details[open] > summary .history-toggle::after {
   padding-inline: 16px;
 }
 
-.backup-actions button {
+.backup-actions button, .storage-preference > span {
   display: flex;
   align-items: center;
   gap: 13px;
   min-height: 52px;
-  padding-inline: 0;
+  padding: 11px 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -777,9 +777,52 @@ details[open] > summary .history-toggle::after {
 
 .backup-actions button:active { opacity: .65; }
 
-.backup-actions button ~ button {
+.backup-actions button ~ button, .storage-preference {
   border-top: 1px solid var(--line);
 }
+
+.storage-preference p {
+  margin: -3px 0 0;
+  padding: 0 0 14px 33px;
+}
+
+.restore-dialog {
+  width: min(390px, 100% - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 24px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 14px 42px var(--shade);
+  overscroll-behavior: contain;
+}
+
+.restore-dialog::backdrop { background: rgb(0 0 0 / 56%); }
+.restore-dialog h2 { margin: 0; font-size: 21px; letter-spacing: -.035em; }
+.restore-dialog p { font-size: 14px; line-height: 1.45; color: var(--muted); }
+.restore-dialog .restore-file { margin: 5px 0 16px; overflow-wrap: anywhere; }
+
+.restore-summary {
+  display: grid;
+  gap: 4px;
+  background: var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.restore-summary strong { font-size: 16px; font-weight: 600; }
+.restore-actions { display: flex; gap: 10px; margin-top: 20px; }
+.restore-actions button {
+  flex: 1;
+  min-height: 46px;
+  border: none;
+  border-radius: 100px;
+  background: var(--line);
+  font-weight: 600;
+}
+.restore-actions button:last-child { color: var(--canvas); background: var(--ink); }
 
 .backup-actions svg {
   flex: none;

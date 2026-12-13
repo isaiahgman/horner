@@ -75,8 +75,9 @@ the active profile. Import and reset await the actual IndexedDB commit and
 leave earlier journal entries alone until it succeeds. Staging a destructive
 replacement in the journal would let a failed operation replay on reload.
 Returning from a file picker can trigger a cloud refresh, so import waits for
-that refresh before downloading a safety copy and rebasing the incoming
-revision. File imports reserve the upper half of the safe integer range for
+that refresh before validating and previewing a backup. The active profile
+stays locked for the decision. Cancelling or switching profiles aborts the
+import. Confirmation triggers the safety download and revision rebase. File imports reserve the upper half of the safe integer range for
 future revisions. Existing cloud and local records retain the full range.
 
 Firestore protects account state from clearing all browser
