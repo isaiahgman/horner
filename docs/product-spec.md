@@ -22,7 +22,8 @@ or create catch-up work because time passed.
 - Opening the app after several days creates one new session, not empty sessions
   for the skipped dates.
 - The reading day changes at 4:00 a.m. local time by default. The hour is
-  configurable from 0 through 23. Moving the boundary later never rewinds
+  configurable from 0 through 23. A new start hour takes effect immediately.
+  If the new day has already begun, Today advances once before the next tap. Moving the boundary later never rewinds
   a session already started today. A backup of that session can be restored
   immediately, even before the new hour. Dates after the local civil date
   are rejected.
@@ -99,8 +100,9 @@ existing account or cloud state.
 5. Google sign-in and UID-private Firestore synchronization so clearing local
    browser data or changing devices does not erase progress.
 6. Read-only session history with chapter links and completion status.
-7. JSON export, validated JSON import, and confirmed reset.
-8. A best-effort persistent-storage request where supported.
+7. JSON export, a preview before restoring a validated backup, and confirmed reset.
+8. Settings checks for an existing persistent storage grant. It offers a request
+   where supported and explains when the browser declines or lacks support.
 
 Reminders, notes, social features, streaks, charts, and reading-time estimates
 are explicitly deferred.

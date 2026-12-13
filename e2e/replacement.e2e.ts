@@ -55,6 +55,8 @@ test("import waits for the cloud refresh triggered by returning from the file pi
   expect(await page.evaluate(() => Number(sessionStorage.getItem("cloud-saves")))).toBe(0);
   await page.evaluate(() => sessionStorage.removeItem("hold-cloud"));
 
+  await expect(page.getByRole("dialog")).toContainText("syncs them to your account");
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
   const safetyCopy = await download;
   expect(safetyCopy.suggestedFilename()).toContain("-before-import.json");
   expect(parseBackupJson(await readFile(await safetyCopy.path(), "utf8"), day)).toEqual(newer);
@@ -90,6 +92,7 @@ for (const action of ["import", "reset"] as const) {
       await page.getByRole("button", { name: "Reset to Day 1" }).click();
     } else {
       await (await openImportPicker(page)).setFiles(file);
+      await page.getByRole("button", { name: "Restore", exact: true }).click();
     }
     const safetyCopy = await download;
     expect(parseBackupJson(await readFile(await safetyCopy.path(), "utf8"), day)).toEqual(original);
@@ -100,3 +103,28 @@ for (const action of ["import", "reset"] as const) {
     await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
   });
 }
+
+test("a backup can be previewed and cancelled without saving or downloading", async ({ page }) => {
+  const downloads: string[] = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Restore this backup?" });
+  for (const cancel of ["button", "escape"]) {
+    await (await openImportPicker(page)).setFiles(file);
+    await expect(dialog).toContainText(file.name);
+    await expect(dialog).toContainText("1 of 10 completed");
+    await expect(dialog).toContainText("0 days in History");
+    await expect(dialog).toContainText("guest reading progress");
+    await expect(dialog.getByRole("button", { name: "Restore" })).toBeInViewport({ ratio: 1 });
+    if (cancel === "escape") await page.keyboard.press("Escape");
+    else await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Import JSON backup" })).toBeEnabled();
+  }
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Mark read: Job 1" })).not.toBeChecked();
+  expect(downloads).toEqual([]);
+});

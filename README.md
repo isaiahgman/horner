@@ -30,8 +30,9 @@ Tap **Read** there if prompted and use the book’s contents to find the chapter
   choice. Avoid editing the same account on two offline devices at once.
 - Clearing browser data removes the local copy. Successfully synced progress
   can be restored by signing in with the same Google account. Guest-only or
-  unsynced changes can be lost. Export JSON for an independent backup. Import
-  and reset download a safety copy before changing progress.
+  unsynced changes can be lost. Export JSON for an independent backup. Review
+  the backup preview before selecting **Restore**. Restore and reset download
+  a safety copy before changing progress.
 - Local profiles are not encrypted against someone using the same browser or
   OS profile. Use a separate profile on shared or untrusted devices.
 

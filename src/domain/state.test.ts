@@ -437,6 +437,18 @@ describe("reading state machine", () => {
     expect(rolloverIfNeeded(state, localDate("2026-08-02T12:00:00"))).toBe(state);
   });
 
+  it("applies an earlier start once without rewinding when moved later again", () => {
+    const now = localDate("2026-08-03T03:15:00");
+    const read = completeNextAdditionalChapter(setCompletion(createInitialState(now), "gospels", true), "gospels");
+    const earlier = rolloverIfNeeded(setReadingSettings(read, { rolloverHour: 2 }), now);
+    expect(earlier.history).toEqual([read.activeSession]);
+    expect(earlier.activeSession.chapters.gospels).toBe("matthew:3");
+    expect(earlier.activeSession.chapters.pentateuch).toBe("genesis:1");
+    expect(rolloverIfNeeded(earlier, now)).toBe(earlier);
+    const later = setReadingSettings(earlier, { rolloverHour: 6 });
+    expect(rolloverIfNeeded(later, now)).toBe(later);
+  });
+
   it("revisions settings, reset, and imported-state rebases", () => {
     const initial = createInitialState(localDate("2026-08-03T12:00:00"));
     expect(setReadingSettings(initial, initial.settings)).toBe(initial);

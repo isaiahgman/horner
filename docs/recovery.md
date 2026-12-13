@@ -56,9 +56,10 @@ time and permissions; it is not a tested backup or a substitute for dated files.
    signing in with the same Google account can restore it. A different account
    or the guest profile is a different data scope.
 5. To restore a chosen JSON file into an open profile, use Settings → Import JSON
-   backup and keep the downloaded pre-import copy. This replaces that profile;
-   if signed in, it also submits the replacement to cloud sync. Confirm the
-   intended profile and known-good file before doing this on a real account.
+   backup. Review the filename, saved reading day, completion counts, and
+   history length. Choose **Cancel** to leave the profile unchanged or
+   **Restore** to replace it. Keep the downloaded pre-import copy.
+   Signed-in restores also submit the replacement to cloud sync.
 6. Check the active chapter references, completion/additional counts, history,
    and reading-day setting. Reload and check again. Older exports can roll
    forward to today's reading day, and an import receives a newer revision;
