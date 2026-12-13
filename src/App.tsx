@@ -570,12 +570,13 @@ export function App() {
   const [state, setState] = useState<ReadingState>();
   const [view, setView] = useState<View>("today");
   const [historyLimit, setHistoryLimit] = useState(HISTORY_BATCH);
-  const [notice, setNotice] = useState<{ text: string; transient: boolean } | null>(null);
-  const setMessage = (text: string) => setNotice(text ? { text, transient: false } : null);
-  const setConfirmation = (text: string) => setNotice({ text, transient: true });
+  const [notice, setNotice] = useState<{ text: string; kind: "message" | "reading" | "confirmation" } | null>(null);
+  const setMessage = (text: string) => setNotice(text ? { text, kind: "message" } : null);
+  const setReadingNotice = (text: string) => setNotice({ text, kind: "reading" });
+  const setConfirmation = (text: string) => setNotice({ text, kind: "confirmation" });
 
   useEffect(() => {
-    if (!notice?.transient) return;
+    if (notice?.kind !== "confirmation") return;
     const timer = window.setTimeout(() => setNotice(null), 4000);
     return () => window.clearTimeout(timer);
   }, [notice]);
@@ -1128,7 +1129,7 @@ export function App() {
     }
     setReloadRequired(undefined);
     setHistoryLimit(HISTORY_BATCH);
-    setNotice((current) => current?.transient ? null : current);
+    setNotice((current) => current?.kind === "message" ? current : null);
     setStorageError("");
 
     if (!user) {
@@ -1303,7 +1304,7 @@ export function App() {
   const navigate = (destination: View) => {
     if (view !== destination) {
       setView(destination);
-      if (notice?.transient) setNotice(null);
+      if (notice?.kind !== "message") setNotice(null);
       setHistoryLimit(HISTORY_BATCH);
     }
     window.scrollTo(0, 0);
@@ -1327,9 +1328,10 @@ export function App() {
     if (rolled !== current) {
       persistState(rolled);
       setExpandedListId(null);
-      setMessage("A new reading day has begun. Your tap was not applied; please try again.");
+      setReadingNotice("A new reading day has begun. Your tap was not applied; please try again.");
       return;
     }
+    if (notice?.kind === "reading") setNotice(null);
     return current;
   };
 
@@ -1373,9 +1375,9 @@ export function App() {
         }));
         setShowEarlierAdditional(false);
         setExpandedListId(listId);
-        setMessage(`Undo ${additional} additional ${additional === 1 ? "chapter" : "chapters"} before marking the core chapter unread.`);
+        setReadingNotice(`Undo ${additional} additional ${additional === 1 ? "chapter" : "chapters"} before marking the core chapter unread.`);
       } else {
-        setMessage(error instanceof Error ? error.message : "That reading could not be changed.");
+        setReadingNotice(error instanceof Error ? error.message : "That reading could not be changed.");
       }
     }
   };
@@ -1389,7 +1391,7 @@ export function App() {
       persistState(next);
       setNotice(null);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "That chapter could not be marked read.");
+      setReadingNotice(error instanceof Error ? error.message : "That chapter could not be marked read.");
     }
   };
 
@@ -1402,7 +1404,7 @@ export function App() {
       persistState(next);
       setNotice(null);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "That reading could not be undone.");
+      setReadingNotice(error instanceof Error ? error.message : "That reading could not be undone.");
     }
   };
 

@@ -220,7 +220,10 @@ test("history keeps the original ten count separate from exact additional chapte
 
   await page.clock.setFixedTime(new Date(2026, 7, 16, 12, 0, 0));
   await page.getByRole("checkbox", { name: "Mark read: Genesis 1" }).click();
+  const rollover = page.getByText(/A new reading day has begun/);
+  await expect(rollover).toBeVisible();
   await page.getByRole("button", { name: "History" }).click();
+  await expect(rollover).toHaveCount(0);
 
   const historyCard = page.locator(".history-card").first();
   await expect(historyCard.getByText("1 of 10 completed · +2 more")).toBeVisible();
