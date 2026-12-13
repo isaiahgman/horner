@@ -5,7 +5,6 @@ import {
   onAuthStateChanged,
   signInWithPopup,
   signOut,
-  type User,
 } from "firebase/auth";
 import {
   collection,
@@ -27,7 +26,8 @@ import {
   decodeCloudState,
   encodeCloudCurrent,
 } from "./cloud-codec.js";
-import { CloudDataError, isVerifiedGoogleAccount } from "./cloud-config.js";
+import { type CloudAccount, CloudDataError, isVerifiedGoogleAccount } from "./cloud-config.js";
+import type { LoadedCloudState } from "./reconcile.js";
 
 export { isCloudPermissionError } from "./cloud-config.js";
 
@@ -66,18 +66,13 @@ function legacySessionCollection(userId: string) {
   return collection(firestore, "users", userId, "sessions");
 }
 
-export interface LoadedCloudState {
-  readonly state: ReadingState;
-  readonly needsMigration: boolean;
-}
-
 export function observeCloudAccount(
-  listener: (user: User | null) => void,
+  listener: (user: CloudAccount | null) => void,
 ): () => void {
   return onAuthStateChanged(authentication, listener);
 }
 
-export async function signInToCloud(): Promise<User> {
+export async function signInToCloud(): Promise<CloudAccount> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   const result = await signInWithPopup(authentication, provider);

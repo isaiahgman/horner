@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
-import type { User } from "firebase/auth";
 
 import {
+  type CloudAccount,
   isCloudDataError,
   isCloudPermissionError,
   isVerifiedGoogleAccount,
@@ -27,10 +27,7 @@ import {
   type ReadingStateScope,
   type UserReadingStateScope,
 } from "./data/database.js";
-import {
-  decideReconciliation,
-  resolveLoadedCloudState,
-} from "./data/reconcile.js";
+import { resolveLoadedCloudState, type ReconciliationPolicy } from "./data/reconcile.js";
 import { parseBackupJson, serializeBackup } from "./domain/backup.js";
 import type { ListId } from "./domain/lists.js";
 import {
@@ -172,7 +169,7 @@ export function App() {
   }, [notice]);
 
   const [reloadRequired, setReloadRequired] = useState<"conflict" | "setup">();
-  const [account, setAccount] = useState<User | null>();
+  const [account, setAccount] = useState<CloudAccount | null>();
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
   const [setupPending, setSetupPending] = useState(false);
   const [welcome, setWelcome] = useState(false);
@@ -182,7 +179,7 @@ export function App() {
   const [profileOpenError, setProfileOpenError] = useState("");
   const continuation = useContinuation();
   const stateRef = useRef<ReadingState | undefined>(undefined);
-  const accountRef = useRef<User | null>(null);
+  const accountRef = useRef<CloudAccount | null>(null);
   const storageScopeRef = useRef<ReadingStateScope>(GUEST_READING_STATE_SCOPE);
   const authGenerationRef = useRef(0);
   const cloudWriteRef = useRef(0);
@@ -397,7 +394,7 @@ export function App() {
   };
 
   const requestCloudReconciliation = (
-    requestedUser: User | null = accountRef.current,
+    requestedUser: CloudAccount | null = accountRef.current,
   ): Promise<void> => {
     if (!requestedUser || !stateRef.current) return Promise.resolve();
     const requestedScope = userReadingStateScope(requestedUser.uid);
@@ -463,27 +460,14 @@ export function App() {
 
         const local = stateRef.current;
         if (!local) return;
-        // A pending guest adoption may become this account's local state only
-        // when the server has no document. Any existing remote copy wins,
-        // regardless of the guest-derived local revision.
-        const decision = guestCandidate && loaded
-          ? "remote"
-          : loaded
-            ? decideReconciliation(local, loaded.state)
-            : "local";
-        const conflictChoice =
-          decision === "conflict" && !window.confirm(
+        const policy: ReconciliationPolicy = {
+          preferExistingRemote: Boolean(guestCandidate),
+          chooseConflict: () => window.confirm(
             "This device and cloud both have different progress. Press OK to keep this device, or Cancel to restore the cloud copy.",
-          )
-            ? "remote"
-            : "local";
-        const resolved = resolveLoadedCloudState(
-          local,
-          loaded,
-          new Date(),
-          conflictChoice,
-          Boolean(guestCandidate && loaded),
-        );
+          ) ? "local" : "remote",
+          now: () => new Date(),
+        };
+        const resolved = resolveLoadedCloudState(local, loaded, policy);
 
         stateRef.current = resolved.state;
         setState(resolved.state);
@@ -536,13 +520,7 @@ export function App() {
             || storageScopeRef.current !== requestedScope
           ) return;
 
-          const remoteResolved = resolveLoadedCloudState(
-            resolved.state,
-            appeared,
-            new Date(),
-            "remote",
-            true,
-          );
+          const remoteResolved = resolveLoadedCloudState(resolved.state, appeared, policy);
           stateRef.current = remoteResolved.state;
           setState(remoteResolved.state);
           const stored = await replaceReadingState(requestedScope, remoteResolved.state)
@@ -661,7 +639,7 @@ export function App() {
   };
 
   const activateUserProfile = async (
-    user: User,
+    user: CloudAccount,
     choice: Promise<SignInChoice | null> | null,
     generation: number,
     explicitSignInIntentToken?: string,
@@ -744,7 +722,7 @@ export function App() {
     }
   };
 
-  const handleCloudAccount = (cloud: CloudModule, user: User | null) => {
+  const handleCloudAccount = (cloud: CloudModule, user: CloudAccount | null) => {
     const generation = ++authGenerationRef.current;
     cloudWriteRef.current += 1;
     localWriteRef.current += 1;
@@ -1375,7 +1353,7 @@ export function App() {
                   disabled={reconciling}
                   onChange={(event) => {
                     const current = stateRef.current;
-                    if (current) {
+                    if (current && !reconcilingRef.current) {
                       const configured = setReadingSettings(current, {
                         ...current.settings,
                         rolloverHour: Number(event.target.value),

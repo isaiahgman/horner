@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   completeNextAdditionalChapter,
@@ -9,6 +9,7 @@ import {
   setCompletion,
 } from "../domain/state.js";
 import {
+  type ReconciliationPolicy,
   decideReconciliation,
   resolveLoadedCloudState,
 } from "./reconcile.js";
@@ -16,6 +17,26 @@ import {
 const NOW = new Date("2026-08-03T12:00:00");
 
 describe("cloud reconciliation", () => {
+  it("asks once only for a conflict and checks the reading day after the decision", () => {
+    const local = setCompletion(createInitialState(NOW), "acts", true);
+    const remote = { state: setCompletion(createInitialState(NOW), "gospels", true), needsMigration: false };
+    let now = NOW;
+    const chooseConflict = vi.fn(() => {
+      now = new Date("2026-08-04T12:00:00");
+      return "remote" as const;
+    });
+    const policy: ReconciliationPolicy = { now: () => now, chooseConflict, preferExistingRemote: false };
+    resolveLoadedCloudState(local, undefined, policy);
+    resolveLoadedCloudState(remote.state, remote, policy);
+    resolveLoadedCloudState(local, remote, { ...policy, preferExistingRemote: true });
+    expect(chooseConflict).not.toHaveBeenCalled();
+
+    const result = resolveLoadedCloudState(local, remote, policy);
+    expect(chooseConflict).toHaveBeenCalledTimes(1);
+    expect(result.state.activeSession.readingDate).toBe("2026-08-04");
+    expect(result.state.activeSession.chapters.gospels).toBe("matthew:2");
+  });
+
   it("preserves a chosen goal even before the first checkmark", () => {
     const local = createInitialState(NOW, { rolloverHour: 4, dailyGoal: 2 });
     expect(decideReconciliation(local, createInitialState(NOW))).toBe("conflict");
@@ -57,8 +78,7 @@ describe("cloud reconciliation", () => {
     const kept = resolveLoadedCloudState(
       local,
       { state: remote, needsMigration: false },
-      NOW,
-      "local",
+      { now: () => NOW, chooseConflict: () => "local", preferExistingRemote: false },
     );
     expect(kept.state.activeSession.chapters.gospels).toBe("matthew:24");
     expect(kept.state.revision).toBe(1);
@@ -91,8 +111,7 @@ describe("cloud reconciliation", () => {
     const result = resolveLoadedCloudState(
       local,
       undefined,
-      new Date("2026-08-04T12:00:00"),
-      "remote",
+      { now: () => new Date("2026-08-04T12:00:00"), chooseConflict: () => "remote", preferExistingRemote: false },
     );
 
     expect(result.decision).toBe("local");
@@ -108,8 +127,7 @@ describe("cloud reconciliation", () => {
     const result = resolveLoadedCloudState(
       local,
       { state: remote, needsMigration: false },
-      new Date("2026-08-04T12:00:00"),
-      "local",
+      { now: () => new Date("2026-08-04T12:00:00"), chooseConflict: () => "local", preferExistingRemote: false },
     );
 
     expect(local.revision).toBe(remote.revision);
@@ -126,8 +144,7 @@ describe("cloud reconciliation", () => {
     const result = resolveLoadedCloudState(
       local,
       { state: remote, needsMigration: false },
-      NOW,
-      "local",
+      { now: () => NOW, chooseConflict: () => "local", preferExistingRemote: false },
     );
 
     expect(result).toEqual({
@@ -143,14 +160,12 @@ describe("cloud reconciliation", () => {
     const rolled = resolveLoadedCloudState(
       createInitialState(NOW),
       { state: remote, needsMigration: false },
-      nextDay,
-      "remote",
+      { now: () => nextDay, chooseConflict: () => "remote", preferExistingRemote: false },
     );
     const migrated = resolveLoadedCloudState(
       remote,
       { state: remote, needsMigration: true },
-      NOW,
-      "remote",
+      { now: () => NOW, chooseConflict: () => "remote", preferExistingRemote: false },
     );
 
     expect(rolled.decision).toBe("remote");
@@ -171,14 +186,12 @@ describe("cloud reconciliation", () => {
     const keepLocal = resolveLoadedCloudState(
       local,
       { state: remote, needsMigration: false },
-      NOW,
-      "local",
+      { now: () => NOW, chooseConflict: () => "local", preferExistingRemote: false },
     );
     const keepRemote = resolveLoadedCloudState(
       local,
       { state: remote, needsMigration: false },
-      NOW,
-      "remote",
+      { now: () => NOW, chooseConflict: () => "remote", preferExistingRemote: false },
     );
 
     expect(keepLocal.decision).toBe("conflict");
@@ -202,9 +215,7 @@ describe("cloud reconciliation", () => {
     const result = resolveLoadedCloudState(
       guestDerived,
       { state: remote, needsMigration: false },
-      NOW,
-      "local",
-      true,
+      { now: () => NOW, chooseConflict: () => "local", preferExistingRemote: true },
     );
 
     expect(guestDerived.revision).toBeGreaterThan(remote.revision);
@@ -225,8 +236,7 @@ describe("cloud reconciliation", () => {
     const resolved = resolveLoadedCloudState(
       local,
       { state: remote, needsMigration: false },
-      NOW,
-      "remote",
+      { now: () => NOW, chooseConflict: () => "remote", preferExistingRemote: false },
     );
     expect(resolved.state.activeSession.completedCounts.gospels).toBe(1);
     expect(resolved.state.activeSession.completedCounts.acts).toBe(1);

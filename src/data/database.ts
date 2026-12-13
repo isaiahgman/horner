@@ -503,9 +503,18 @@ export async function createGuestIfAbsent(initial: ReadingState): Promise<boolea
   );
 }
 
-export async function saveReadingState(
+export function saveReadingState(scope: ReadingStateScope, state: ReadingState): Promise<void> {
+  return writeJournaledState(scope, state, "Saving device progress");
+}
+
+export function replaceReadingState(scope: ReadingStateScope, state: ReadingState): Promise<void> {
+  return writeJournaledState(scope, state, "Replacing device progress");
+}
+
+async function writeJournaledState(
   scope: ReadingStateScope,
   state: ReadingState,
+  operation: string,
 ): Promise<void> {
   assertReadingStateScope(scope);
   // localStorage is only a compact write-ahead journal. Its synchronous write
@@ -515,24 +524,7 @@ export async function saveReadingState(
   const pending = stagePendingState(scope, state);
   await withTimeout(
     database.appStateV3.put({ id: scope, state }),
-    "Saving device progress",
-  );
-  clearPendingStateSnapshot(pending);
-  clearSupersededPendingStates(earlierPending, state.revision);
-}
-
-export async function replaceReadingState(
-  scope: ReadingStateScope,
-  state: ReadingState,
-): Promise<void> {
-  assertReadingStateScope(scope);
-  // A scoped replacement overwrites only this profile. Other signed-in users
-  // and the guest profile must remain intact on a shared browser.
-  const earlierPending = readPendingStateSnapshots(scope);
-  const pending = stagePendingState(scope, state);
-  await withTimeout(
-    database.appStateV3.put({ id: scope, state }),
-    "Replacing device progress",
+    operation,
   );
   clearPendingStateSnapshot(pending);
   clearSupersededPendingStates(earlierPending, state.revision);
