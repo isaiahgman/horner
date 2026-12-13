@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { LIST_IDS } from "./domain/lists.js";
 import { DEFAULT_DAILY_GOAL, MAX_DAILY_GOAL } from "./domain/state.js";
 import { Engraving } from "./Engraving.js";
+import { WelcomeAppearance } from "./WelcomeAppearance.js";
 import { isQaPreview } from "./qa-preview.js";
 import "./plan-picker.css";
 
@@ -29,7 +30,7 @@ type PlanPickerProps = {
   busy: boolean;
   onSubmit: (goal: number) => void;
 } & (
-  | { mode: "welcome"; message: string; onSignIn: (goal: number) => void }
+  | { mode: "welcome"; message: string; onSignIn: (goal: number) => void; onAppearanceChange: (theme: "dark" | "light") => void }
   | { mode: "edit"; savedGoal: number; activeGoal: number; started: boolean; onCancel: () => void }
 );
 
@@ -54,12 +55,15 @@ export function PlanPicker(props: PlanPickerProps) {
   return (
     <Container className="plan-picker">
       <header className="plan-intro">
-        <h1>
-          <svg className="brand-mark" aria-hidden="true" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M14 11Q9 8 2 9v14q6-1 12 2 6-3 12-2V9q-7-1-12 2v14M14 2v6m-3-3h6" />
-          </svg>
-          Next Ten
-        </h1>
+        <div className="plan-masthead">
+          <h1>
+            <svg className="brand-mark" aria-hidden="true" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M14 11Q9 8 2 9v14q6-1 12 2 6-3 12-2V9q-7-1-12 2v14M14 2v6m-3-3h6" />
+            </svg>
+            Next Ten
+          </h1>
+          {!editing && <WelcomeAppearance onChange={props.onAppearanceChange} />}
+        </div>
         <Engraving />
         <h2 id="plan-question" tabIndex={editing ? -1 : undefined}>How many chapters a day?</h2>
       </header>
