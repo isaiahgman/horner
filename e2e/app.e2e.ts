@@ -436,7 +436,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await openToday(page);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByLabel("Appearance").selectOption(colorScheme);
+    await page.getByRole("radio", { name: colorScheme === "light" ? "Light" : "Dark" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-palette", colorScheme);
     await page.getByRole("button", { name: "Today", exact: true }).click();
     await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
     await page.getByRole("button", { name: "Read more from Gospels" }).click();

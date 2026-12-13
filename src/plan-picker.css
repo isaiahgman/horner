@@ -116,7 +116,7 @@ main.plan-picker .plan-intro {
 .plan-stepper input:focus-visible { outline: 2px solid var(--muted); }
 
 .plan-presets,
-.welcome-appearance {
+.appearance-slider {
   display: grid;
   padding: 4px;
   background: var(--surface);
@@ -128,7 +128,7 @@ main.plan-picker .plan-intro {
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
     .plan-presets,
-    .welcome-appearance {
+    .appearance-slider {
       background: linear-gradient(155deg, var(--line), transparent 46%), var(--glass);
       -webkit-backdrop-filter: blur(24px);
       backdrop-filter: blur(24px);
@@ -139,37 +139,42 @@ main.plan-picker .plan-intro {
 .plan-presets { grid-template-columns: repeat(4, minmax(0, 1fr)) 1.6fr; }
 .plan-presets button { color: var(--muted); outline-offset: -2px; }
 .plan-presets button:last-child { font-size: 14px; }
-.welcome-appearance::before,
+.appearance-slider::before,
 .plan-presets button[aria-pressed="true"] {
   background: var(--selected);
   color: var(--ink);
   box-shadow: inset 0 1px var(--line);
 }
 
-.welcome-appearance {
+.plan-masthead .appearance-slider { width: min(56%, 182px); }
+
+.appearance-slider {
+  --positions: 2;
   position: relative;
-  grid-template-columns: repeat(2, minmax(44px, 1fr));
-  width: min(56%, 182px);
+  grid-template-columns: repeat(var(--positions), minmax(44px, 1fr));
   touch-action: pan-y pinch-zoom;
   -webkit-user-select: none;
   user-select: none;
 }
 
-.welcome-appearance::before {
+.appearance-slider:has([value="system"]) { --positions: 3; }
+
+.appearance-slider::before {
   content: "";
   position: absolute;
   inset: 4px auto 4px 4px;
-  width: calc(50% - 4px);
+  width: calc((100% - 8px) / var(--positions));
   border-radius: inherit;
   pointer-events: none;
 }
 
-:root[data-palette="light"] .welcome-appearance::before { transform: translateX(100%); }
+.appearance-slider[data-selected="light"]::before { transform: translateX(100%); }
+.appearance-slider[data-selected="system"]::before { transform: translateX(200%); }
 @media (prefers-reduced-motion: no-preference) {
-  .welcome-appearance::before { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
+  .appearance-slider::before { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
 }
 
-.welcome-appearance label {
+.appearance-slider label {
   position: relative;
   display: flex;
   justify-content: center;
@@ -183,10 +188,10 @@ main.plan-picker .plan-intro {
   letter-spacing: -.02em;
 }
 
-.welcome-appearance label:has(:checked) { color: var(--ink); }
-.welcome-appearance label:focus-within { outline: none; }
-.welcome-appearance label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; }
-.welcome-appearance input {
+.appearance-slider label:has(:checked) { color: var(--ink); }
+.appearance-slider label:focus-within { outline: none; }
+.appearance-slider label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; }
+.appearance-slider input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -195,7 +200,7 @@ main.plan-picker .plan-intro {
   opacity: 0;
   cursor: pointer;
 }
-.welcome-appearance svg {
+.appearance-slider svg {
   width: 17px;
   height: 17px;
   fill: none;
@@ -205,8 +210,8 @@ main.plan-picker .plan-intro {
   stroke-linejoin: round;
 }
 @container (max-width: 280px) {
-  .welcome-appearance { width: 106px; }
-  .welcome-appearance span { display: none; }
+  .plan-masthead .appearance-slider { width: 106px; }
+  .plan-masthead .appearance-slider span { display: none; }
   .plan-intro h1 { font-size: 18px; gap: 5px; }
 }
 @container (max-width: 218px) {

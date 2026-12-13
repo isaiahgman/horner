@@ -76,13 +76,14 @@ discards the draft and returns focus to the Settings button that opened it.
 
 Dark is the default appearance. On Welcome, readers can tap or slide between
 Dark and Light without changing their chapter selection. The choice applies
-immediately. Settings also offers System, which follows the device. Welcome
-shows the current device palette while System is active. The preference is
+immediately. Settings uses the same slider with three choices in order,
+Dark, Light and System. System stays selected as the device changes between
+light and dark. Welcome shows the current device palette. The preference is
 local to this browser and independent of reading backups and cloud profiles.
 Open tabs share the latest preference.
 
-Navigation, the Apple Books shortcut, the chapter presets and the Welcome
-appearance switch use translucent glass. They fall back to solid surfaces
+Navigation, the Apple Books shortcut, the chapter presets and both appearance
+sliders use translucent glass. They fall back to solid surfaces
 when the browser reports reduced transparency, increased contrast or lacks
 backdrop filters. Selection highlights move only when the reader allows motion.
 

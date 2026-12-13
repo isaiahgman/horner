@@ -66,7 +66,8 @@ import { Engraving } from "./Engraving.js";
 import { PlanPicker, GoalPreference } from "./PlanPicker.js";
 import { HistoryView } from "./HistoryView.js";
 import { StoragePreference } from "./StoragePreference.js";
-import { saveAppearance } from "./appearance.js";
+import { AppearanceSlider } from "./AppearanceSlider.js";
+import { saveAppearance, type Appearance } from "./appearance.js";
 
 type View = "today" | "history" | "settings";
 type SyncStatus = "local" | "syncing" | "saved" | "offline" | "denied" | "error";
@@ -587,7 +588,7 @@ export function App() {
   const focusHeading = useRef(false);
   const [notice, setNotice] = useState<{ text: string; kind: "message" | "reading" | "confirmation" } | null>(null);
   const setMessage = (text: string) => setNotice(text ? { text, kind: "message" } : null);
-  const changeAppearance = (theme: string) => {
+  const changeAppearance = (theme: Appearance) => {
     if (!saveAppearance(theme)) {
       setMessage("Appearance changed for this session only. Your browser couldn’t save it.");
     }
@@ -1925,17 +1926,9 @@ export function App() {
                   }
                 }}
               />
-              <div className="setting-card preference">
-                <label htmlFor="appearance">Appearance</label>
-                <select
-                  id="appearance"
-                  defaultValue={document.documentElement.dataset.theme}
-                  onChange={(event) => changeAppearance(event.currentTarget.value)}
-                >
-                  <option value="dark">Dark</option>
-                  <option value="light">Light</option>
-                  <option value="system">System</option>
-                </select>
+              <div className="setting-card preference appearance-preference">
+                <span>Appearance</span>
+                <AppearanceSlider includeSystem onChange={changeAppearance} />
               </div>
               <div className="setting-card preference">
                 <label htmlFor="rollover">Reading day begins</label>

@@ -857,6 +857,12 @@ button.history-card small { display: block; color: var(--muted); font-size: 13px
   border-radius: 12px;
 }
 
+.preference.appearance-preference {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-block: 14px;
+}
+
 @media (max-width: 359px) {
   .preference { grid-template-columns: 1fr; gap: 8px; padding-block: 14px; }
 }
