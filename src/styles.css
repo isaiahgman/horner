@@ -822,6 +822,21 @@ button.history-card small { display: block; color: var(--muted); font-size: 13px
   background: var(--surface);
 }
 
+.setup-card {
+  width: min(360px, calc(100% - 36px));
+  padding: 22px;
+}
+
+.setup-card h1 {
+  margin: 0;
+  font-size: 23px;
+  line-height: 1.15;
+  letter-spacing: -.035em;
+  color: var(--ink);
+}
+
+.setup-card p { margin: 0; font-size: 15px; }
+
 .backup-settings {
   border: 0;
 }

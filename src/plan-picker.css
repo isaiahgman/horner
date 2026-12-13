@@ -143,6 +143,14 @@
   min-height: 48px;
 }
 
+.plan-error {
+  margin: 0 0 var(--plan-gap);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 .plan-form .plan-start { background: var(--ink); color: var(--canvas); }
 .plan-form .plan-signin { margin-top: var(--plan-gap); border: 1px solid var(--line-strong); }
 .plan-form button:enabled:active { opacity: .74; }

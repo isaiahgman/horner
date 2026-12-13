@@ -7,6 +7,7 @@ import {
 import {
   CURRENT_SCHEMA_VERSION,
   DEFAULT_DAILY_GOAL,
+  LEGACY_MAX_DAILY_GOAL,
   MAX_DAILY_GOAL,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   MAX_READING_HISTORY_SESSIONS,
@@ -109,8 +110,8 @@ function validateCursorIndexes(value: unknown): number[] {
   });
 }
 
-function validateGoal(value: unknown): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_DAILY_GOAL) {
+function validateGoal(value: unknown, maximum = MAX_DAILY_GOAL): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > maximum) {
     throw new Error("Cloud data has an invalid daily goal");
   }
   return value;
@@ -240,7 +241,7 @@ function legacySessionFromCloud(value: unknown): ReadingSession {
 }
 
 function encodeCompactSession(session: ReadingSession): string {
-  const goal = validateGoal(session.goal ?? DEFAULT_DAILY_GOAL);
+  const goal = validateGoal(session.goal ?? DEFAULT_DAILY_GOAL, LEGACY_MAX_DAILY_GOAL);
   const start = validateStartList(session.startList ?? 0);
   // Preserve every v3 row verbatim when upgrading at the same revision.
   const plan = goal === DEFAULT_DAILY_GOAL && start === 0 ? "" : `|${goal},${start}`;
@@ -287,7 +288,7 @@ function decodeCompactSession(value: unknown, flexible: boolean): ReadingSession
   if (!plan) throw new Error("Cloud history contains an invalid reading plan");
   return {
     ...session,
-    goal: validateGoal(Number(plan[1])),
+    goal: validateGoal(Number(plan[1]), LEGACY_MAX_DAILY_GOAL),
     startList: validateStartList(Number(plan[2])),
   };
 }
@@ -350,9 +351,11 @@ export function decodeCloudState(
   const activeCompletedCounts = current || countsFormat
     ? validateCompletedCounts(currentValue.activeCompletedCounts)
     : LIST_IDS.map((listId) => legacyCompletedCounts![listId]);
-  const goal = current ? validateGoal(currentValue.activeGoal) : DEFAULT_DAILY_GOAL;
+  // Earlier v4 documents and recovery journals allowed larger plans. The
+  // shared normalizer caps live goals while leaving archived sessions intact.
+  const goal = current ? validateGoal(currentValue.activeGoal, LEGACY_MAX_DAILY_GOAL) : DEFAULT_DAILY_GOAL;
   const startList = current ? validateStartList(currentValue.activeStartList) : 0;
-  const dailyGoal = current ? validateGoal(currentValue.dailyGoal) : DEFAULT_DAILY_GOAL;
+  const dailyGoal = current ? validateGoal(currentValue.dailyGoal, LEGACY_MAX_DAILY_GOAL) : DEFAULT_DAILY_GOAL;
   const revision = validateRevision(currentValue.revision, legacy);
   const rolloverHour = currentValue.rolloverHour;
   if (!Number.isInteger(rolloverHour) || Number(rolloverHour) < 0 || Number(rolloverHour) > 23) {

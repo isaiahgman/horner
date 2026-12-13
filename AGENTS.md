@@ -22,7 +22,7 @@ in either location.
 
 - There are ten independent, looping chapter cursors.
 - Only completed reading advances a cursor; elapsed dates never do.
-- Each session fixes the ten cursor positions, the goal (1–100, default 10)
+- Each session fixes the ten cursor positions, the goal (1–30, default 10)
   and a rotating starting list. A list may have zero or more planned chapters.
   Preserve contiguous completion within each list and count optional extras
   after that list's planned chapters.

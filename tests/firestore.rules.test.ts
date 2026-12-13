@@ -156,7 +156,7 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     expect((await getDoc(own)).data()?.revision).toBe(1);
     expect((await getDoc(other)).data()?.dailyGoal).toBe(7);
     await assertFails(updateDoc(doc(b, "users", "reader-a"), {
-      revision: 2, dailyGoal: 100, updatedAt: serverTimestamp(),
+      revision: 2, dailyGoal: 30, updatedAt: serverTimestamp(),
     }));
     await assertFails(setDoc(doc(a, "users", "reader-a", "other", "item"), { value: 1 }));
   });
@@ -304,10 +304,43 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     await assertSucceeds(setDoc(owner, { ...migrated, revision: 6, dailyGoal: 3 }));
   });
 
+  it.each(["activeGoal", "dailyGoal"])("limits %s to 1–30 on creation and update", async (field) => {
+    const owner = doc(databaseFor("reader-a"), "users", "reader-a");
+    for (const goal of [0, 31, 100]) {
+      await assertFails(setDoc(owner, { ...validDocument(), [field]: goal }));
+    }
+    await assertSucceeds(setDoc(owner, { ...validDocument(), [field]: 1 }));
+    for (const goal of [0, 31, 100]) {
+      await assertFails(updateDoc(owner, { revision: 2, [field]: goal, updatedAt: serverTimestamp() }));
+    }
+    await assertSucceeds(updateDoc(owner, { revision: 2, [field]: 30, updatedAt: serverTimestamp() }));
+  });
+
+  it("allows only the owner to cap an older plan at a newer revision while preserving history", async () => {
+    const history = ["2026-08-05|0,0,0,0,0,0,0,0,0,0|00000000000000000000|100,0"];
+    const activeCompletedCounts = [8, ...Array(9).fill(0)];
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "users", "reader-a"), {
+        ...validDocument(7), activeGoal: 100, dailyGoal: 31, activeCompletedCounts, history,
+      });
+    });
+    const owner = doc(databaseFor("reader-a"), "users", "reader-a");
+    const other = doc(databaseFor("reader-b"), "users", "reader-a");
+    const capped = { activeGoal: 30, dailyGoal: 30, revision: 8, updatedAt: serverTimestamp() };
+    await assertFails(getDoc(other));
+    await assertFails(updateDoc(other, capped));
+    await assertFails(updateDoc(owner, { ...capped, revision: 7 }));
+    await assertFails(updateDoc(owner, { activeGoal: 30, revision: 8, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(owner, capped));
+    expect((await getDoc(owner)).data()).toMatchObject({
+      revision: 8, activeGoal: 30, dailyGoal: 30, activeCompletedCounts, history,
+    });
+  });
+
   it("accepts wrapped plans and independently validates the active and pending goal", async () => {
     const owner = doc(databaseFor("reader-a"), "users", "reader-a");
     const short = {
-      ...validDocument(), dailyGoal: 100, activeGoal: 2, activeStartList: 9,
+      ...validDocument(), dailyGoal: 30, activeGoal: 2, activeStartList: 9,
       activeCompletedCounts: [2, ...Array(8).fill(0), 1],
     };
     await assertSucceeds(setDoc(owner, short));
@@ -322,7 +355,7 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     }
     const { dailyGoal: _dailyGoal, ...missing } = short;
     await assertFails(setDoc(owner, { ...missing, revision: 2 }));
-    await assertSucceeds(setDoc(owner, { ...short, revision: 2, activeGoal: 100, dailyGoal: 1 }));
+    await assertSucceeds(setDoc(owner, { ...short, revision: 2, activeGoal: 30, dailyGoal: 1 }));
   });
 
   it("checks compact history shape even for interior rows", async () => {
@@ -356,6 +389,7 @@ describe.skipIf(!emulatorAddress)("Firestore security rules", () => {
     }));
     const restored = decodeCloudState((await assertSucceeds(getDoc(ownerDocument))).data());
     expect(restored.history).toHaveLength(MAX_CLOUD_HISTORY_SESSIONS);
+    expect(restored.history.at(-1)?.goal).toBe(100);
     expect(restored.cursors).toEqual(state.cursors);
     expect(restored.history.at(-1)).toEqual(state.history.at(-1));
   });

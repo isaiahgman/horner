@@ -490,6 +490,19 @@ export async function loadReadingState(
   return storedState;
 }
 
+/** A second tab can still be on Welcome after another tab has begun reading. */
+export async function createGuestIfAbsent(initial: ReadingState): Promise<boolean> {
+  const id = GUEST_READING_STATE_SCOPE;
+  return withTimeout(
+    database.transaction("rw", database.appStateV3, async () => {
+      if (await database.appStateV3.get(id) || readPendingStateSnapshots(id).length) return false;
+      await database.appStateV3.put({ id, state: initial });
+      return true;
+    }),
+    "Starting guest reading",
+  );
+}
+
 export async function saveReadingState(
   scope: ReadingStateScope,
   state: ReadingState,

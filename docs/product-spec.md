@@ -11,7 +11,7 @@ or create catch-up work because time passed.
 
 - The source of truth is ten independent cursor positions, not a dated plan.
 - On a device with no saved profile, ask how many chapters to read each day.
-  Accept whole numbers 1–100, defaulting to 10. Existing profiles keep their
+  Accept whole numbers 1–30, defaulting to 10. Existing profiles keep their
   progress. Changing the goal applies immediately on an untouched day, or on
   the next reading day once a chapter has been checked. A changed goal starts
   the rotation at list 1 without resetting any cursor.
@@ -188,7 +188,13 @@ durable offline store.
   write is create-if-absent, so an existing or concurrently created account
   document wins and cannot be overwritten by guest-derived progress. Multiple
   tabs can coordinate setup, but only the initiating popup can authorize a
-  guest transfer to the specific UID it returned.
+  guest transfer to the specific UID it returned. A first sign-in that
+  cannot verify the cloud profile offers Retry and Sign out before accepting
+  edits. Existing device profiles still work offline.
+- Starting twice in separate welcome tabs preserves the first saved plan.
+- A goal of 30 schedules three consecutive chapters on each list. Reading
+  a fourth from one list counts as extra. Historical goals from the earlier
+  100-chapter limit remain visible while active goals are capped at 30.
 - Switching accounts loads a distinct UID-scoped local profile. Signing out
   hides the account profile and restores the guest profile without deleting
   either one.

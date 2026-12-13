@@ -93,7 +93,9 @@ function maximumCloudState(): ReadingState {
 
   for (let day = 0; day < MAX_CLOUD_HISTORY_SESSIONS; day += 1) {
     history.push({
-      ...createSession(dateKeyAt(day), cursors, 100, 9),
+      ...createSession(dateKeyAt(day), cursors),
+      goal: 100,
+      startList: 9,
       completedCounts: counts,
     });
     cursors = Object.fromEntries(
@@ -144,15 +146,52 @@ describe("cloud state codec", () => {
     state = completeAdditional(state, "gospels", 2);
     state = rolloverIfNeeded(state, new Date("2026-08-04T12:00:00"));
     state = setCompletion(state, "wisdom", true);
-    state = setDailyGoal(state, 100);
+    state = setDailyGoal(state, 30);
     const encoded = encodeCloudCurrent(state);
-    expect(encoded).toMatchObject({ activeGoal: 3, activeStartList: 3, dailyGoal: 100 });
+    expect(encoded).toMatchObject({ activeGoal: 3, activeStartList: 3, dailyGoal: 30 });
     expect(encoded.history[0]).toMatch(/[|]3,0$/);
     expect(decodeCloudState(encoded)).toEqual(state);
     const next = rolloverIfNeeded(decodeCloudState(encoded), new Date("2026-08-05T12:00:00"));
-    expect(next.activeSession.goal).toBe(100);
+    expect(next.activeSession.goal).toBe(30);
     expect(encodeCloudCurrent(next).history[1]).toMatch(/[|]3,3$/);
     expect(decodeCloudState(encodeCloudCurrent(next))).toEqual(next);
+  });
+
+  it("recovers larger v4 goals without changing the revision, recorded chapters or history", () => {
+    const previous = {
+      ...encodeCloudCurrent(createInitialState(new Date("2026-08-04T12:00:00"))),
+      revision: 42,
+      cursorIndexes: [10, ...Array(9).fill(0)],
+      activeGoal: 100,
+      activeStartList: 7,
+      dailyGoal: 31,
+      activeCompletedCounts: [10, ...Array(9).fill(0)],
+      history: ["2026-08-03|0,0,0,0,0,0,0,0,0,0|0a000000000000000000|61,5"],
+    };
+    expect(cloudStateNeedsMigration(previous)).toBe(false);
+    const restored = decodeCloudState(previous);
+    expect(encodeCloudCurrent(restored)).toEqual({ ...previous, activeGoal: 30, dailyGoal: 30 });
+    const edited = setCompletion(restored, "acts", true);
+    expect(encodeCloudCurrent(edited)).toEqual({
+      ...previous,
+      revision: 43,
+      activeGoal: 30,
+      dailyGoal: 30,
+      activeCompletedCounts: [10, ...Array(8).fill(0), 1],
+    });
+  });
+
+  it("rejects oversized new goals while retaining the historical upper bound", () => {
+    const state = createInitialState(new Date("2026-08-04T12:00:00"));
+    expect(() => encodeCloudCurrent({
+      ...state, activeSession: { ...state.activeSession, goal: 31 },
+    })).toThrow(/invalid daily goal/);
+    expect(() => encodeCloudCurrent({
+      ...state, settings: { ...state.settings, dailyGoal: 31 },
+    })).toThrow(/invalid daily goal/);
+    expect(() => encodeCloudCurrent({
+      ...state, history: [{ ...state.activeSession, readingDate: "2026-08-03", goal: 101 }],
+    })).toThrow(/invalid daily goal/);
   });
 
   it("migrates v3 without changing counts or encoding default plan fields in the domain", () => {

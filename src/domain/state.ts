@@ -10,7 +10,9 @@ import {
 
 export const CURRENT_SCHEMA_VERSION = 3;
 export const DEFAULT_DAILY_GOAL: number = LIST_IDS.length;
-export const MAX_DAILY_GOAL = 100;
+export const MAX_DAILY_GOAL = 30;
+/** Previous plans are still readable in archived sessions and backups. */
+export const LEGACY_MAX_DAILY_GOAL = 100;
 export const DEFAULT_ROLLOVER_HOUR = 4;
 export const MAX_READING_HISTORY_SESSIONS = 10_000;
 export const MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION = 1_023;
@@ -423,7 +425,11 @@ export function undoLastRollover(state: ReadingState): ReadingState {
     ...state,
     revision: nextRevision(state.revision),
     cursors,
-    activeSession: previousSession,
+    // An archived plan can exceed today's limit. Preserve every recorded
+    // completion, including chapters now counted as extra reading.
+    activeSession: dailyGoal(previousSession) > MAX_DAILY_GOAL
+      ? { ...previousSession, goal: MAX_DAILY_GOAL }
+      : previousSession,
     history: state.history.slice(0, -1),
   };
 }
@@ -503,6 +509,7 @@ export function setReadingSettings(
     return state;
   }
   const replan = normalizedSettings.dailyGoal !== state.settings.dailyGoal
+    && normalizedSettings.dailyGoal !== state.activeSession.goal
     && totalCompletedCount(state.activeSession) === 0;
   return {
     ...state,

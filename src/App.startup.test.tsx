@@ -13,6 +13,7 @@ const harness = vi.hoisted(() => ({
   load: vi.fn(),
   replace: vi.fn(),
   readAdoption: vi.fn(),
+  stageAdoption: vi.fn(),
   clearAdoption: vi.fn(),
   loadCloud: vi.fn(),
   createCloud: vi.fn(),
@@ -54,7 +55,7 @@ vi.mock("./data/database.js", () => ({
   readExplicitSignInIntent: vi.fn(),
   clearExplicitSignInIntent: vi.fn(),
   stageExplicitSignInIntent: vi.fn(),
-  stagePendingGuestAdoption: vi.fn(),
+  stagePendingGuestAdoption: harness.stageAdoption,
   readLegacyReadingState: vi.fn(),
   claimLegacyReadingState: vi.fn(),
 }));
@@ -105,9 +106,16 @@ beforeEach(() => {
   harness.replace.mockImplementation(async (scope: string, state: ReadingState) => {
     records.set(scope, structuredClone(state));
   });
-  harness.readAdoption.mockResolvedValue(undefined);
+  const staged = new Map<string, { state: ReadingState; claimToken: string }>();
+  harness.stageAdoption.mockImplementation(async (scope: string, state: ReadingState) => {
+    const candidate = { state, claimToken: "a".repeat(32) };
+    staged.set(scope, candidate);
+    return candidate;
+  });
+  harness.readAdoption.mockImplementation(async (scope: string) => staged.get(scope));
+  harness.createCloud.mockResolvedValue(true);
   harness.loadCloud.mockResolvedValue(undefined);
-  harness.clearAdoption.mockResolvedValue(true);
+  harness.clearAdoption.mockImplementation(async (scope: string) => staged.delete(scope));
   harness.saveCloud.mockResolvedValue(undefined);
 });
 
@@ -197,8 +205,29 @@ describe("failed profile reads", () => {
     if (user) expect(records.get(scope)).toEqual(createInitialState(NOW));
     else expect(records.has(scope)).toBe(false);
     expect(hasOpenError()).toBe(false);
-    if (user) expect(harness.saveCloud).toHaveBeenCalledWith(user.uid, createInitialState(NOW));
-    else expect(harness.saveCloud).not.toHaveBeenCalled();
+    if (user) expect(harness.createCloud).toHaveBeenCalledWith(user.uid, createInitialState(NOW));
+    else expect(harness.createCloud).not.toHaveBeenCalled();
+    expect(harness.saveCloud).not.toHaveBeenCalled();
+  });
+
+  it("keeps a restored login provisional when the local profile is missing and the first read fails", async () => {
+    harness.loadCloud.mockRejectedValueOnce(new Error("synthetic outage"));
+    const changeAccount = await mountApp();
+    changeAccount(USER_A);
+    await vi.waitFor(() => expect(harness.loadCloud).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(records.has(SCOPE_A)).toBe(false);
+    expect(harness.stageAdoption).toHaveBeenCalledTimes(1);
+    expect(harness.createCloud).not.toHaveBeenCalled();
+    expect(harness.saveCloud).not.toHaveBeenCalled();
+
+    const remote = setCompletion(createInitialState(NOW), "acts", true);
+    harness.loadCloud.mockResolvedValue({ state: remote, needsMigration: false });
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(records.get(SCOPE_A)).toEqual(remote));
+    expect(harness.clearAdoption).toHaveBeenCalledTimes(1);
+    expect(harness.createCloud).not.toHaveBeenCalled();
+    expect(harness.saveCloud).not.toHaveBeenCalled();
   });
 
   it("still restores a valid cloud copy when local progress is genuinely absent", async () => {
