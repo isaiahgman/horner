@@ -202,7 +202,11 @@ test("extras follow the whole assignment and stay separate through undo and roll
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("checkbox").first()).toHaveAccessibleName("Mark read: Matthew 4");
   await page.getByRole("button", { name: "History", exact: true }).click();
-  await expect(page.getByText("2 of 15 completed · +1 more")).toBeVisible();
+  const summary = page.getByText("2 of 15 completed · +1 more");
+  await expect(summary).toBeVisible();
+  await summary.click();
+  await page.locator(".history-additional-group > summary").click();
+  await expect(page.getByRole("link", { name: /Open additional Matthew 3 / })).toBeVisible();
 });
 
 test("welcome waits for a valid choice and applies it only to a new Google profile", async ({ page, baseURL }) => {
