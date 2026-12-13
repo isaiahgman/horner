@@ -21,3 +21,6 @@ gha-creds-*.json
 serviceAccountKey*.json
 service-account.json
 service-account-key*.json
+
+# Python release and QA safeguard tests
+__pycache__/

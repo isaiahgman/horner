@@ -1,106 +1,13 @@
-import { createElement, type EffectCallback } from "react";
-import { renderToString } from "react-dom/server";
-import type { User } from "firebase/auth";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createInitialState, setCompletion, type ReadingState } from "./domain/state.js";
+import {
+  deferred, harness, mountApp, NOW, SCOPE_A, SCOPE_B, USER_A, USER_B,
+} from "../tests/app-harness.js";
 
-const harness = vi.hoisted(() => ({
-  effects: [] as EffectCallback[],
-  stateUpdates: [] as Array<{ initial: unknown; value: unknown }>,
-  refs: [] as Array<{ current: unknown }>,
-  observe: vi.fn(),
-  load: vi.fn(),
-  replace: vi.fn(),
-  readAdoption: vi.fn(),
-  stageAdoption: vi.fn(),
-  clearAdoption: vi.fn(),
-  loadCloud: vi.fn(),
-  createCloud: vi.fn(),
-  saveCloud: vi.fn(),
-}));
-
-// Render with React's real state/ref hooks, then run the captured lifecycle
-// effects explicitly. Setter calls are observed without client rerenders; these
-// tests cover lifecycle state updates and persistence/cloud routing, not DOM
-// rendering. No browser, Firebase account, or personal data is used.
-vi.mock("react", async (importOriginal) => {
-  const react = await importOriginal<typeof import("react")>();
-  return {
-    ...react,
-    useEffect: (effect: EffectCallback) => { harness.effects.push(effect); },
-    useState: (initial: unknown) => {
-      const [value, setValue] = react.useState(initial);
-      return [value, (next: unknown) => {
-        harness.stateUpdates.push({ initial, value: next });
-        setValue(next);
-      }];
-    },
-    useRef: (initial: unknown) => {
-      const ref = react.useRef(initial);
-      harness.refs.push(ref);
-      return ref;
-    },
-  };
-});
-
-vi.mock("./data/database.js", () => ({
-  GUEST_READING_STATE_SCOPE: "guest",
-  userReadingStateScope: (uid: string) => `user:${uid}`,
-  loadReadingState: harness.load,
-  replaceReadingState: harness.replace,
-  saveReadingState: vi.fn(),
-  readPendingGuestAdoption: harness.readAdoption,
-  clearPendingGuestAdoption: harness.clearAdoption,
-  readExplicitSignInIntent: vi.fn(),
-  clearExplicitSignInIntent: vi.fn(),
-  stageExplicitSignInIntent: vi.fn(),
-  stagePendingGuestAdoption: harness.stageAdoption,
-  readLegacyReadingState: vi.fn(),
-  claimLegacyReadingState: vi.fn(),
-}));
-
-vi.mock("./data/cloud.js", () => ({
-  observeCloudAccount: harness.observe,
-  loadCloudState: harness.loadCloud,
-  createCloudStateIfAbsent: harness.createCloud,
-  saveCloudState: harness.saveCloud,
-  waitForCloudWrites: vi.fn().mockResolvedValue(undefined),
-  signInToCloud: vi.fn(),
-  signOutOfCloud: vi.fn(),
-}));
-
-import { App } from "./App.js";
-
-const NOW = new Date("2026-10-02T12:00:00");
-const USER_A = { uid: "synthetic-a", emailVerified: true, providerData: [{ providerId: "google.com" }] } as User;
-const USER_B = { uid: "synthetic-b", emailVerified: true, providerData: [{ providerId: "google.com" }] } as User;
-const SCOPE_A = `user:${USER_A.uid}`;
-const SCOPE_B = `user:${USER_B.uid}`;
 const records = new Map<string, ReadingState>();
-const cleanups: Array<() => void> = [];
-
-function deferred<Value>() {
-  let resolve!: (value: Value) => void;
-  const promise = new Promise<Value>((complete) => { resolve = complete; });
-  return { promise, resolve };
-}
 
 beforeEach(() => {
-  vi.useFakeTimers();
-  vi.setSystemTime(NOW);
-  vi.clearAllMocks();
-  harness.effects.length = 0;
-  harness.stateUpdates.length = 0;
-  harness.refs.length = 0;
-  const windowTarget = new EventTarget();
-  Object.assign(windowTarget, {
-    setTimeout, clearTimeout, setInterval, clearInterval,
-    confirm: vi.fn(() => true),
-  });
-  vi.stubGlobal("window", windowTarget);
-  vi.stubGlobal("document", new EventTarget());
-  vi.stubGlobal("navigator", { onLine: true, userAgent: "synthetic-test", maxTouchPoints: 0 });
   records.clear();
   harness.load.mockImplementation(async (scope: string) => records.get(scope));
   harness.replace.mockImplementation(async (scope: string, state: ReadingState) => {
@@ -116,29 +23,7 @@ beforeEach(() => {
   harness.createCloud.mockResolvedValue(true);
   harness.loadCloud.mockResolvedValue(undefined);
   harness.clearAdoption.mockImplementation(async (scope: string) => staged.delete(scope));
-  harness.saveCloud.mockResolvedValue(undefined);
 });
-
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
-  vi.unstubAllGlobals();
-  vi.useRealTimers();
-});
-
-async function mountApp(): Promise<(user: User | null) => void> {
-  let observer: ((user: User | null) => void) | undefined;
-  harness.observe.mockImplementation((listener: (user: User | null) => void) => {
-    observer = listener;
-    return vi.fn();
-  });
-  renderToString(createElement(App));
-  for (const effect of harness.effects) {
-    const cleanup = effect();
-    if (cleanup) cleanups.push(cleanup);
-  }
-  await vi.waitFor(() => expect(observer).toBeDefined());
-  return observer!;
-}
 
 function publishedReadingStates(): ReadingState[] {
   return harness.stateUpdates.map(({ value }) => value).filter((value): value is ReadingState =>

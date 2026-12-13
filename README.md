@@ -48,6 +48,13 @@ Tap **Read** there if prompted and use the book’s contents to find the chapter
 - Signed-in sync checks Firestore on authentication, focus/resume, and reconnect.
   The newer revision wins; different copies at the same revision require your
   choice. Avoid editing the same account on two offline devices at once.
+- If another tab saves first, select **Reload** to reopen that progress,
+  then retry your change. Refresh all open tabs after updating the app.
+- If tabs close with different unsaved changes, **Choose a reading copy**
+  lets you compare them, download backups and choose where to continue.
+  **Settings → Recovered copies** keeps those backups on this device for
+  the same guest or account. Download any you want to keep before clearing
+  browser data. You can delete a copy without changing your reading.
 - Clearing browser data removes the local copy. Successfully synced progress
   can be restored by signing in with the same Google account. Guest-only or
   unsynced changes can be lost. Export JSON for an independent backup. Review
@@ -55,6 +62,10 @@ Tap **Read** there if prompted and use the book’s contents to find the chapter
   a safety copy before changing progress.
 - Local profiles are not encrypted against someone using the same browser or
   OS profile. Use a separate profile on shared or untrusted devices.
+
+To check a save, open **Settings → Backup and storage → Diagnostics**.
+The last sync time applies to this session. If the device cannot save,
+export your progress before closing.
 
 See [sync details](docs/architecture.md#local-and-cloud-lifecycle) and the
 [reading-data recovery guide](docs/recovery.md).
@@ -69,6 +80,12 @@ npm install
 npm run check
 npm run dev
 ```
+
+`npm run check` validates production import boundaries and cycles, verifies
+the [dependency graph](docs/dependencies.md), type-checks source and tests,
+and runs Vitest. After a production import change, run `npm run graph` and
+review the diagram diff. See [where to make changes](docs/architecture.md#system-shape)
+and the [architectural audit](docs/architecture-audit.md).
 
 Before publishing a code change, also run the production build and browser
 suite:
@@ -130,3 +147,5 @@ recovery, see the [release safety runbook](docs/release-safety.md).
 
 - [Product specification](docs/product-spec.md): reading behavior and acceptance criteria
 - [Architecture and operations](docs/architecture.md): state flow, persistence, testing, and deployment
+- [Maintenance guide](docs/maintenance.md) and [failure matrix](docs/failure-matrix.md)
+- [History benchmarks](docs/performance.md) and [Firestore usage](docs/firestore-usage.md)

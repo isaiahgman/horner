@@ -6,17 +6,18 @@ application.
 
 ## Read first
 
-1. Read `/Users/isaiahgathala/projects/context/README.md` for shared machine and
-   workspace context.
-2. Read `README.md` for setup and deployment constraints.
-3. Read `docs/product-spec.md` for product behavior and acceptance criteria.
-4. Read `docs/architecture.md` before changing persistence, synchronization,
-   security rules, session rollover, or deployment.
+1. Read `README.md` for setup and deployment constraints and
+   `docs/product-spec.md` for user behavior and acceptance criteria.
+2. Start with [the module map](docs/architecture.md#system-shape). Read the
+   relevant lifecycle or release section before changing storage, sync,
+   rules, rollover or deployment. [The audit](docs/architecture-audit.md)
+   records tradeoffs, risks and regression targets.
+3. On the owner's workstation only, consult
+   `/Users/isaiahgathala/projects/context/README.md` if available for shared
+   machine conventions. Repository instructions are self-contained.
 
-Repository-specific decisions belong in this repository. Put only reusable
-machine or cross-repository facts in `/Users/isaiahgathala/projects/context/`.
-Never store credentials, access tokens, private keys, or personal reading data
-in either location.
+Keep project decisions here. Only reusable machine facts belong in the
+shared context. Never record secrets or personal reading data in either place.
 
 ## Non-negotiable product invariants
 
@@ -47,6 +48,10 @@ Firebase, browser APIs, or implicit clock access in domain code.
 
 - IndexedDB is the immediate local store and must continue working offline.
   Keep guest progress and each Firebase UID in separate local profiles.
+  Pass the original previous state object into guarded writes. Submit changes
+  to cloud only after local acceptance. Test cross-tab behavior with
+  `e2e/concurrent-reading.e2e.ts` and `e2e/interrupted-recovery.e2e.ts`.
+  Cover journal replay, stale choices and scoped archives in `database.test.ts`.
 - Firestore is the durable recovery/synchronization copy after Google sign-in.
   Signing out must switch to the guest profile and hide the signed-in profile
   from the application UI without deleting it.
@@ -74,10 +79,17 @@ Firebase, browser APIs, or implicit clock access in domain code.
 - Prefer small, direct changes over new infrastructure or abstractions.
 - Keep the default home screen centered on the planned chapters; new metrics,
   reminders, accounts, or social features are out of scope unless requested.
+- Keep rendering in views and persistence at the App boundary. Use
+  `setPlannedCompletion` for planned rows and the additional commands for extras.
+  Preserve the lazy cloud import and separate commit-only import/reset path.
+- Run `npm run graph` after changing production imports. Review and commit
+  `docs/dependencies.md` with the code. Fix boundary and cycle violations
+  before committing. Rules and fixtures live in `scripts/architecture*.mjs`.
 - Run `npm run check` for code changes and `npm run build` for changes that can
   affect production output. Run `npm audit` when dependencies change.
 - Run `git diff --check` before committing documentation-only changes.
-- Direct commits to `main` are the established workflow for this personal
-  repository; a pull request is not required unless the user asks for one.
+- Direct commits to `main` are supported for this personal repository.
+  Pushing `main` deploys rules and Pages. Use a branch and PR for review
+  when deployment is not authorized.
 - Update durable architecture or operational decisions in `docs/architecture.md`
   and product behavior in `docs/product-spec.md`.

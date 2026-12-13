@@ -9,6 +9,8 @@ import {
   DEFAULT_DAILY_GOAL,
   LEGACY_MAX_DAILY_GOAL,
   MAX_DAILY_GOAL,
+  isDailyGoal,
+  isStartList,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   MAX_READING_HISTORY_SESSIONS,
   type ListRecord,
@@ -111,14 +113,14 @@ function validateCursorIndexes(value: unknown): number[] {
 }
 
 function validateGoal(value: unknown, maximum = MAX_DAILY_GOAL): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > maximum) {
+  if (!isDailyGoal(value, maximum)) {
     throw new Error("Cloud data has an invalid daily goal");
   }
   return value;
 }
 
 function validateStartList(value: unknown): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value >= LIST_IDS.length) {
+  if (!isStartList(value)) {
     throw new Error("Cloud data has an invalid starting list");
   }
   return value;

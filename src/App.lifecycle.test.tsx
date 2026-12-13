@@ -1,131 +1,54 @@
-import { createElement, type EffectCallback } from "react";
-import { renderToString } from "react-dom/server";
-import type { User } from "firebase/auth";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createInitialState, setCompletion, type ReadingState } from "./domain/state.js";
-
-const harness = vi.hoisted(() => ({
-  effects: [] as EffectCallback[],
-  stateUpdates: [] as Array<{ initial: unknown; value: unknown }>,
-  refs: [] as Array<{ current: unknown }>,
-  observe: vi.fn(),
-  load: vi.fn(),
-  replace: vi.fn(),
-  readAdoption: vi.fn(),
-  clearAdoption: vi.fn(),
-  loadCloud: vi.fn(),
-  createCloud: vi.fn(),
-  saveCloud: vi.fn(),
-}));
-
-// Render with React's real state/ref hooks, then run the captured lifecycle
-// effects explicitly. Setter calls are observed without client rerenders; these
-// tests cover lifecycle state updates and persistence/cloud routing, not DOM
-// rendering. No browser, Firebase account, or personal data is used.
-vi.mock("react", async (importOriginal) => {
-  const react = await importOriginal<typeof import("react")>();
-  return {
-    ...react,
-    useEffect: (effect: EffectCallback) => { harness.effects.push(effect); },
-    useState: (initial: unknown) => {
-      const [value, setValue] = react.useState(initial);
-      return [value, (next: unknown) => {
-        harness.stateUpdates.push({ initial, value: next });
-        setValue(next);
-      }];
-    },
-    useRef: (initial: unknown) => {
-      const ref = react.useRef(initial);
-      harness.refs.push(ref);
-      return ref;
-    },
-  };
-});
-
-vi.mock("./data/database.js", () => ({
-  GUEST_READING_STATE_SCOPE: "guest",
-  userReadingStateScope: (uid: string) => `user:${uid}`,
-  loadReadingState: harness.load,
-  replaceReadingState: harness.replace,
-  saveReadingState: vi.fn(),
-  readPendingGuestAdoption: harness.readAdoption,
-  clearPendingGuestAdoption: harness.clearAdoption,
-  readExplicitSignInIntent: vi.fn(),
-  clearExplicitSignInIntent: vi.fn(),
-  stageExplicitSignInIntent: vi.fn(),
-  stagePendingGuestAdoption: vi.fn(),
-  readLegacyReadingState: vi.fn(),
-  claimLegacyReadingState: vi.fn(),
-}));
-
-vi.mock("./data/cloud.js", () => ({
-  observeCloudAccount: harness.observe,
-  loadCloudState: harness.loadCloud,
-  createCloudStateIfAbsent: harness.createCloud,
-  saveCloudState: harness.saveCloud,
-  waitForCloudWrites: vi.fn().mockResolvedValue(undefined),
-  signInToCloud: vi.fn(),
-  signOutOfCloud: vi.fn(),
-}));
-
-import { App } from "./App.js";
-
-const NOW = new Date("2026-10-02T12:00:00");
-const USER_A = { uid: "synthetic-a", emailVerified: true, providerData: [{ providerId: "google.com" }] } as User;
-const USER_B = { uid: "synthetic-b", emailVerified: true, providerData: [{ providerId: "google.com" }] } as User;
-const SCOPE_A = `user:${USER_A.uid}`;
-const SCOPE_B = `user:${USER_B.uid}`;
-const cleanups: Array<() => void> = [];
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((complete) => { resolve = complete; });
-  return { promise, resolve };
-}
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  vi.setSystemTime(NOW);
-  vi.clearAllMocks();
-  harness.effects.length = 0;
-  harness.stateUpdates.length = 0;
-  harness.refs.length = 0;
-  const windowTarget = new EventTarget();
-  Object.assign(windowTarget, {
-    setTimeout, clearTimeout, setInterval, clearInterval,
-    confirm: vi.fn(() => true),
-  });
-  vi.stubGlobal("window", windowTarget);
-  vi.stubGlobal("document", new EventTarget());
-  vi.stubGlobal("navigator", { onLine: true, userAgent: "synthetic-test", maxTouchPoints: 0 });
-  harness.replace.mockResolvedValue(undefined);
-  harness.clearAdoption.mockResolvedValue(true);
-  harness.saveCloud.mockResolvedValue(undefined);
-});
-
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
-  vi.unstubAllGlobals();
-  vi.useRealTimers();
-});
-
-async function mountApp(): Promise<(user: User | null) => void> {
-  let observer: ((user: User | null) => void) | undefined;
-  harness.observe.mockImplementation((listener: (user: User | null) => void) => {
-    observer = listener;
-    return vi.fn();
-  });
-  renderToString(createElement(App));
-  for (const effect of harness.effects) {
-    const cleanup = effect();
-    if (cleanup) cleanups.push(cleanup);
-  }
-  await vi.waitFor(() => expect(observer).toBeDefined());
-  return observer!;
-}
+import {
+  deferred, harness, mountApp, unmountApp, NOW, SCOPE_A, SCOPE_B, USER_A, USER_B,
+} from "../tests/app-harness.js";
 
 describe("account changes during guest-adoption reconciliation", () => {
+  it.each(["cleared", "replaced", "unchanged"])(
+    "rechecks the original guest claim on reconnect when another tab left it %s",
+    async (marker) => {
+      const base = createInitialState(NOW);
+      const guest = setCompletion(setCompletion(base, "gospels", true), "acts", true);
+      const remote = setCompletion(base, "wisdom", true);
+      const pending = { state: guest, claimToken: "a".repeat(32) };
+      harness.load.mockResolvedValue(guest);
+      harness.readAdoption.mockResolvedValue(pending);
+      harness.loadCloud.mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValue({ state: remote, needsMigration: false });
+
+      const changeAccount = await mountApp();
+      changeAccount(USER_A);
+      const offline = { initial: "local", value: "offline" };
+      await vi.waitFor(() => expect(harness.stateUpdates).toContainEqual(offline));
+      harness.replace.mockClear();
+
+      // A transient metadata read failure must not erase the original claim.
+      harness.stateUpdates.length = 0;
+      harness.readAdoption.mockRejectedValueOnce(new Error("metadata unavailable"));
+      window.dispatchEvent(new Event("focus"));
+      await vi.waitFor(() => expect(harness.stateUpdates).toContainEqual(offline));
+
+      if (marker === "cleared") harness.readAdoption.mockResolvedValue(undefined);
+      if (marker === "replaced") {
+        harness.readAdoption.mockResolvedValue({ ...pending, claimToken: "b".repeat(32) });
+      }
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(harness.saveCloud).not.toHaveBeenCalled();
+      expect(harness.createCloud).not.toHaveBeenCalled();
+      if (marker === "unchanged") {
+        expect(harness.replace).toHaveBeenCalledExactlyOnceWith(SCOPE_A, remote, guest, pending.claimToken);
+        expect(harness.clearAdoption).toHaveBeenCalledExactlyOnceWith(SCOPE_A, pending.claimToken);
+      } else {
+        expect(harness.replace).not.toHaveBeenCalled();
+        expect(harness.clearAdoption).not.toHaveBeenCalled();
+        expect(harness.stateUpdates).toContainEqual({ initial: undefined, value: "setup" });
+      }
+    },
+  );
+
   const cases = (["recovery write", "adoption cleanup"] as const).flatMap((pauseAt) =>
     (["unchanged", "new account", "sign-out", "new generation", "unmount"] as const)
       .map((transition) => ({ pauseAt, transition })),
@@ -171,7 +94,7 @@ describe("account changes during guest-adoption reconciliation", () => {
     // Firebase can notify this tab when another tab switches accounts, even
     // while the current tab's controls are locked by reconciliation.
     if (transition === "unmount") {
-      for (const cleanup of cleanups.splice(0)) cleanup();
+      unmountApp();
     } else if (transition !== "unchanged") {
       changedGeneration = true;
       const nextUser = transition === "sign-out" ? null
@@ -248,9 +171,59 @@ describe("account changes during guest-adoption reconciliation", () => {
     expect(harness.stateUpdates.slice(updates)
       .filter(({ initial }) => initial === undefined || initial === "local")).toEqual([]);
     expect(harness.clearAdoption).toHaveBeenCalledExactlyOnceWith(SCOPE_A, pendingA.claimToken);
-    expect(harness.refs.map(({ current }) => current)).toContainEqual({
-      scope: SCOPE_B,
-      claimToken: pendingB.claimToken,
-    });
+    // Removing B's claim in a second tab must stop the retry before any
+    // server read. That proves A's late cleanup left B's guard intact.
+    harness.readAdoption.mockResolvedValue(undefined);
+    harness.loadCloud.mockClear();
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.readAdoption).toHaveBeenLastCalledWith(SCOPE_B);
+    expect(harness.stateUpdates).toContainEqual({ initial: undefined, value: "setup" });
+    expect(harness.loadCloud).not.toHaveBeenCalled();
+  });
+});
+
+describe("profile identity across asynchronous account changes", () => {
+  it.each([USER_A, USER_B])("drops the old cloud read after waiting for writes across an auth event for %j", async (next) => {
+    const { waitForCloudWrites } = await import("./data/cloud.js");
+    const pending = deferred();
+    vi.mocked(waitForCloudWrites).mockReturnValueOnce(pending.promise);
+    const local = createInitialState(NOW);
+    harness.load.mockResolvedValue(local);
+    harness.loadCloud.mockResolvedValue({ state: local, needsMigration: false });
+
+    const changeAccount = await mountApp();
+    changeAccount(USER_A);
+    await vi.waitFor(() => expect(waitForCloudWrites).toHaveBeenCalledTimes(1));
+    changeAccount(next);
+    await vi.waitFor(() => expect(harness.loadCloud).toHaveBeenCalledWith(next.uid));
+    pending.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.loadCloud).toHaveBeenCalledTimes(1);
+    expect(harness.replace).toHaveBeenCalledTimes(1);
+    expect(harness.saveCloud).not.toHaveBeenCalled();
+  });
+
+  it("does not reread a competing create for an account that signed out", async () => {
+    const result = deferred<boolean>();
+    const local = createInitialState(NOW);
+    const pending = { state: local, claimToken: "a".repeat(32) };
+    harness.load.mockResolvedValue(local);
+    harness.readAdoption.mockResolvedValue(pending);
+    harness.loadCloud.mockResolvedValue(undefined);
+    harness.createCloud.mockReturnValue(result.promise);
+
+    const changeAccount = await mountApp();
+    changeAccount(USER_A);
+    await vi.waitFor(() => expect(harness.createCloud).toHaveBeenCalledTimes(1));
+    changeAccount(null);
+    await vi.waitFor(() => expect(harness.load).toHaveBeenCalledWith("guest"));
+    result.resolve(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.loadCloud).toHaveBeenCalledTimes(1);
+    expect(harness.clearAdoption).not.toHaveBeenCalled();
+    expect(harness.saveCloud).not.toHaveBeenCalled();
   });
 });

@@ -118,6 +118,12 @@ to the guest profile; it neither displays nor deletes the account profile. An
 explicit first sign-in with guest transfer checked may adopt guest progress only when that account has no
 existing account or cloud state.
 
+In Settings, **Backup and storage → Diagnostics** starts collapsed. Show the
+build identifier, device save status and cloud status. For a signed-in
+reader also show the last successful sync in this session and any active
+failure category. Keep this information in memory. Do not expose account
+identifiers, chapter details, credentials or raw errors in Diagnostics.
+
 ## MVP scope
 
 1. Flexible daily goal, sequential controls within each list, and
@@ -211,12 +217,24 @@ durable offline store.
 - Returning to a signed-in computer checks the server before allowing another
   reading mutation; newer phone progress replaces its older device copy, and a
   date rollover alone cannot make the older copy win.
-- Rapid taps persist in invocation order in the active IndexedDB profile. When
-  online they are submitted immediately; when offline, later reconciliation
-  uploads the newer durable local revision.
+- Rapid taps render immediately and persist in invocation order. When
+  online, each successful local save goes to the signed-in account. Offline
+  changes upload on later reconciliation. A failed local write warns the
+  reader and leaves cloud backup pending until a successful retry.
+- If a second tab has already changed this profile, prompt the reader to
+  reload and try again. A stale edit, import, reset or account setup must
+  never replace the newer local record or upload its stale copy.
 - A reading mutation at or after a newly reached reading-day boundary first
   rolls the session forward and does not apply a stale control from the prior
   screen to a different chapter.
+- When two interrupted tabs leave different valid changes to the same
+  device copy, compare them before continuing. Offer JSON downloads and
+  keep each recovered copy under that profile in Settings. Deleting an
+  archived copy requires confirmation and leaves current progress intact.
+  When a third tab saves first, keep competing copies available in Settings
+  without replacing the successful save. Identical changes recover automatically.
+  While a choice is open, reading and cloud uploads wait for a decision.
+  Account setup still requires its server check.
 - Guest progress is not silently merged into an existing account; both local
   profiles remain intact. Equal-revision divergence within one account still
   requires an explicit device-or-cloud choice.

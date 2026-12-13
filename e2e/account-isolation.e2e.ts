@@ -116,3 +116,27 @@ test("a late write failure cannot lock a new reader or copy guest progress into 
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
   await expect(page.getByRole("checkbox", { name: "Mark unread: Acts 1" })).toBeChecked();
 });
+
+test("a failed device edit waits for a successful retry before cloud backup", async ({ page }) => {
+  await signIn(page, "alice", 6);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "appStateV3" && value?.id === "user:alice") {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException("Synthetic local failure", "QuotaExceededError");
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await page.getByRole("checkbox", { name: "Mark read: Romans 1" }).click();
+  await expect(page.getByRole("alert")).toContainText("could not save locally");
+  expect((await profiles(page)).alice).toEqual(alice);
+  expect(await page.evaluate(() => sessionStorage.getItem("cloud-saves"))).toBeNull();
+
+  await button(page, "Settings").click();
+  await button(page, "Retry cloud").click();
+  await expect(page.getByRole("button", { name: /Cloud saved/ })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect((await profiles(page)).alice).toEqual(setCompletion(alice, "romansToHebrews", true));
+});

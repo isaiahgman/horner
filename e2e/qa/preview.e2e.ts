@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { guestJournalPrefix } from "../helpers.js";
 
 const origin = "http://127.0.0.1:4175";
 
@@ -27,6 +28,11 @@ test("synthetic guest preview makes no external requests across reading and relo
   await expect(page.getByRole("button", { name: "Import JSON backup" })).toHaveCount(0);
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
   await expect(page.getByText("Synthetic QA preview.", { exact: true })).toBeVisible();
+  await page.getByText("Diagnostics", { exact: true }).click();
+  const diagnostics = page.locator("details.diagnostics");
+  await expect(diagnostics).toContainText(metadata.commit.slice(0, 12));
+  await expect(diagnostics).toContainText("Off");
+  await expect(diagnostics.locator("time")).toHaveCount(0);
   await page.getByLabel("Reading day begins").selectOption("3");
   await page.evaluate(() => {
     window.dispatchEvent(new Event("focus"));
@@ -46,8 +52,10 @@ test("QA reading never opens or mutates the production local store", async ({ pa
   // A same-origin metadata page lets us seed a fake production store before the
   // QA app runs. These sentinels contain no personal progress or backup data.
   await page.goto("/qa-build.json");
-  await page.evaluate(async () => {
+  const journalKey = guestJournalPrefix + "ab".repeat(16);
+  await page.evaluate(async (key) => {
     localStorage.setItem("horner-next-ten-pending-v5:guest", "synthetic-production-journal");
+    localStorage.setItem(key, "synthetic-production-write");
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("horner-next-ten", 30);
       request.onupgradeneeded = () => request.result.createObjectStore("appStateV3", { keyPath: "id" });
@@ -61,12 +69,12 @@ test("QA reading never opens or mutates the production local store", async ({ pa
       transaction.onerror = () => reject(transaction.error);
     });
     database.close();
-  });
+  }, journalKey);
   await page.goto("/");
   await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
   await page.reload();
   await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1" })).toBeVisible();
-  const sentinel = await page.evaluate(async () => {
+  const sentinel = await page.evaluate(async (key) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("horner-next-ten", 30);
       request.onsuccess = () => resolve(request.result);
@@ -78,11 +86,16 @@ test("QA reading never opens or mutates the production local store", async ({ pa
       request.onerror = () => reject(request.error);
     });
     database.close();
-    return { value, journal: localStorage.getItem("horner-next-ten-pending-v5:guest") };
-  });
+    return {
+      value,
+      journal: localStorage.getItem("horner-next-ten-pending-v5:guest"),
+      pendingWrite: localStorage.getItem(key),
+    };
+  }, journalKey);
   expect(sentinel).toEqual({
     value: { id: "guest", sentinel: "synthetic-production-state" },
     journal: "synthetic-production-journal",
+    pendingWrite: "synthetic-production-write",
   });
 });
 

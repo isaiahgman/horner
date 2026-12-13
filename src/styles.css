@@ -1321,3 +1321,55 @@ button.history-card small { display: block; color: var(--muted); font-size: 13px
   font-size: 0.8rem;
   overflow-wrap: anywhere;
 }
+
+.recovery {
+  width: min(100%, 560px);
+  margin: 0 auto;
+  padding: calc(32px + env(safe-area-inset-top)) var(--gutter) calc(32px + env(safe-area-inset-bottom));
+}
+
+.recovery h1 { margin: 0; font-size: 26px; letter-spacing: -.04em; }
+.recovery > p, .recovered-copies > p {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.recovered-copies summary { padding-block: 16px; font-weight: 600; cursor: pointer; }
+.recovery-copy {
+  margin-top: 16px;
+  padding: 18px;
+  background: var(--surface);
+  border-radius: 18px;
+  border: none;
+}
+.recovery-chapters { font: 500 22px/1.25 var(--serif); }
+.recovery-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 10px; }
+.recovery-actions button { font-size: 14px; }
+
+.diagnostics {
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+
+.diagnostics summary {
+  padding: 14px 0;
+  min-height: 48px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.diagnostics dl {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 10px 12px;
+  margin: 0;
+  padding-bottom: 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.diagnostics dt { color: var(--muted); }
+.diagnostics dd { margin: 0; text-align: right; }

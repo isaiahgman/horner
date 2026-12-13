@@ -62,6 +62,7 @@ export async function createCloudStateIfAbsent(uid, state) {
 export async function saveCloudState(uid, state) {
   checkUser(uid);
   sessionStorage.setItem("cloud-saves", Number(sessionStorage.getItem("cloud-saves")) + 1);
+  if (sessionStorage.getItem("fail-cloud-write")) throw {code: "resource-exhausted"};
   if (sessionStorage.getItem("reject-late") === uid) {
     sessionStorage.setItem("save-waiting", uid);
     while (sessionStorage.getItem("reject-late") === uid) await new Promise(r => setTimeout(r, 10));

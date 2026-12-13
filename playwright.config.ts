@@ -14,7 +14,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   // Browser contexts and the WebKit outage origin are isolated per test.
   // Keep CI parallelism bounded so persistence and accessibility checks stay reliable.
-  workers: process.env.CI ? 2 : undefined,
+  ...(process.env.CI ? { workers: 2 } : {}),
   reporter: process.env.CI ? [["github"], ["line"]] : "list",
   use: {
     baseURL: "http://127.0.0.1:4173",
@@ -32,6 +32,7 @@ export default defineConfig({
     },
   ],
   webServer: {
+    gracefulShutdown: { signal: "SIGTERM", timeout: 3_000 },
     command: previewCommand,
     url: "http://127.0.0.1:4173",
     reuseExistingServer: !process.env.CI,

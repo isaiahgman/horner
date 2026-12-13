@@ -161,6 +161,7 @@ test("a fifteen-chapter plan keeps each list sequential and defers changes after
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const { dialog, save } = await openGoalEditor(page, 15);
   await dialog.getByRole("button", { name: "2", exact: true }).click();
+  await expect(dialog.getByText("Today stays at 15. Your next reading day starts with 2.")).toBeVisible();
   await save.click();
   await expect(dialog).toBeHidden();
   const pending = await openGoalEditor(page, 2);
@@ -175,6 +176,38 @@ test("a fifteen-chapter plan keeps each list sequential and defers changes after
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "2");
   await expect(chapters.first()).toHaveAccessibleName("Mark read: Matthew 3");
   await expect(chapters.last()).toHaveAccessibleName("Mark read: Genesis 1");
+});
+
+test("extras follow the whole assignment and stay separate through undo and rollover", async ({ page }) => {
+  await chooseGoal(page, 15);
+  const checkbox = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  await checkbox("Mark read: Matthew 1").click();
+  await expect(page.getByRole("button", { name: "Read more from Gospels" })).toHaveCount(0);
+  await checkbox("Mark read: Matthew 2").click();
+  await page.getByRole("button", { name: "Read more from Gospels" }).click();
+  await checkbox("Mark additional chapter read: Matthew 3").click();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "2 of 15 chapters read");
+  await expect(page.getByText("Beyond the goal · 1 chapter")).toBeVisible();
+
+  await expect(checkbox("Mark unread: Matthew 1")).toBeDisabled();
+  await checkbox("Mark unread: Matthew 2").click();
+  await expect(checkbox("Mark unread: Matthew 2")).toBeChecked();
+  await checkbox("Mark additional chapter unread: Matthew 3").click();
+  await checkbox("Mark unread: Matthew 2").click();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
+  await checkbox("Mark read: Matthew 2").click();
+  await page.getByRole("button", { name: "Read more from Gospels" }).click();
+  await checkbox("Mark additional chapter read: Matthew 3").click();
+
+  await page.clock.setFixedTime(new Date("2026-08-04T12:00:00Z"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("checkbox").first()).toHaveAccessibleName("Mark read: Matthew 4");
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const summary = page.getByText("2 of 15 completed · +1 more");
+  await expect(summary).toBeVisible();
+  await summary.click();
+  await page.locator(".history-additional-group > summary").click();
+  await expect(page.getByRole("link", { name: /Open additional Matthew 3 / })).toBeVisible();
 });
 
 test("welcome waits for a valid choice and applies it only to a new Google profile", async ({ page, baseURL }) => {

@@ -3,6 +3,10 @@ import Dexie, { type EntityTable, type Transaction } from "dexie";
 import { localStorageNamespace } from "../qa-preview.js";
 
 import { normalizeReadingState } from "../domain/backup.js";
+import {
+  discardEntry, distinctWrites, eligibleWrites, pendingWrites, stageWrite,
+  type DeviceWrite, type JournalEntry, type PendingWrite,
+} from "./device-journal.js";
 import { decodeCloudState, encodeCloudCurrent } from "./cloud-codec.js";
 import {
   CURRENT_SCHEMA_VERSION,
@@ -17,6 +21,7 @@ export type ReadingStateScope =
 
 const USER_SCOPE_PREFIX = "user:";
 const FIREBASE_UID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const WRITE_PREFIX = `${localStorageNamespace}horner-next-ten-pending-v6:`;
 const PENDING_STATE_PREFIX = `${localStorageNamespace}horner-next-ten-pending-v5:`;
 const COUNT_PENDING_STATE_PREFIX = `${localStorageNamespace}horner-next-ten-pending-v4:`;
 const MASK_PENDING_STATE_PREFIX = `${localStorageNamespace}horner-next-ten-pending-v3:`;
@@ -34,11 +39,13 @@ type PendingGuestAdoptionId =
 type StoredStateId =
   | ReadingStateScope
   | typeof LEGACY_STATE_ID
-  | PendingGuestAdoptionId;
+  | PendingGuestAdoptionId
+  | `recovered:${ReadingStateScope}:${string}`;
 
 interface StoredState {
   readonly id: StoredStateId;
   readonly state: ReadingState;
+  readonly writeToken?: string;
   readonly kind?: typeof PENDING_GUEST_ADOPTION_KIND;
   readonly claimToken?: string;
 }
@@ -218,20 +225,6 @@ function decodeExplicitSignInIntent(value: string): ExplicitSignInIntent | undef
   }
 }
 
-function removeStorageValueIfUnchanged(
-  storage: Storage,
-  key: string,
-  expectedValue: string,
-): boolean {
-  try {
-    if (storage.getItem(key) !== expectedValue) return false;
-    storage.removeItem(key);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 interface ExplicitSignInIntentSnapshot {
   readonly intent: ExplicitSignInIntent;
   readonly storage: Storage;
@@ -259,11 +252,7 @@ function readExplicitSignInIntentSnapshot(
     intent.createdAt > now ||
     now - intent.createdAt >= EXPLICIT_SIGN_IN_INTENT_TTL_MS
   ) {
-    removeStorageValueIfUnchanged(
-      storage,
-      EXPLICIT_SIGN_IN_INTENT_KEY,
-      storedValue,
-    );
+    discardEntry({ storage, key: EXPLICIT_SIGN_IN_INTENT_KEY, storedValue });
     return undefined;
   }
   return { intent, storage, storedValue };
@@ -303,11 +292,7 @@ export function clearExplicitSignInIntent(expectedToken: string): boolean {
   assertClaimToken(expectedToken);
   const snapshot = readExplicitSignInIntentSnapshot(Date.now());
   if (!snapshot || snapshot.intent.token !== expectedToken) return false;
-  return removeStorageValueIfUnchanged(
-    snapshot.storage,
-    EXPLICIT_SIGN_IN_INTENT_KEY,
-    snapshot.storedValue,
-  );
+  return discardEntry({ ...snapshot, key: EXPLICIT_SIGN_IN_INTENT_KEY });
 }
 
 function decodePendingValue(value: string | null | undefined): ReadingState | undefined {
@@ -344,7 +329,7 @@ function readPendingStateSnapshot(
 
   const state = decodePendingValue(storedValue);
   if (!state) {
-    removeStorageValueIfUnchanged(storage, key, storedValue);
+    discardEntry({ storage, key, storedValue });
     return undefined;
   }
   return { key, domainVersion, state, storage, storedValue };
@@ -393,163 +378,304 @@ function stagePendingState(
   }
 }
 
-function clearPendingStateSnapshot(snapshot: PendingStateSnapshot | undefined): void {
-  if (!snapshot) return;
-  removeStorageValueIfUnchanged(
-    snapshot.storage,
-    snapshot.key,
-    snapshot.storedValue,
-  );
+export class DeviceConflictError extends Error {
+  constructor() {
+    super("Device progress changed");
+  }
 }
 
-function clearSupersededPendingStates(
-  snapshots: readonly PendingStateSnapshot[],
-  durableRevision: number,
-): void {
-  for (const snapshot of snapshots) {
-    if (snapshot.state.revision <= durableRevision) {
-      // The snapshot carries the exact serialized value that was read. A
-      // concurrent tab that replaces a journal key is never cleared.
-      clearPendingStateSnapshot(snapshot);
-    }
+interface LocalVersion {
+  readonly scope: ReadingStateScope;
+  readonly token: string | null;
+  readonly pending?: {
+    readonly write: DeviceWrite;
+    readonly entry: JournalEntry | undefined;
+  };
+}
+
+// Associate a version with the exact immutable snapshot App opened. Keeping
+// this out of ReadingState prevents it leaking into backups or cloud writes.
+// A per-scope global "latest" would silently authorize older async callbacks.
+const versions = new WeakMap<ReadingState, LocalVersion>();
+
+function recordToken(record: StoredState | undefined): string | null {
+  if (!record) return null;
+  return record.writeToken ?? `legacy:${record.state.revision ?? 0}`;
+}
+
+function journalPrefix(scope: ReadingStateScope): string {
+  return pendingStateKey(scope, WRITE_PREFIX) + ":";
+}
+
+async function activeClaim(scope: ReadingStateScope): Promise<string | null> {
+  if (scope === GUEST_READING_STATE_SCOPE) return null;
+  const record = await database.appStateV3.get(pendingGuestAdoptionId(scope));
+  if (!record) return null;
+  if (record.kind !== PENDING_GUEST_ADOPTION_KIND) throw new Error("Invalid adoption marker");
+  assertClaimToken(record.claimToken);
+  return record.claimToken;
+}
+
+export interface RecoveredCopy {
+  readonly token: string;
+  readonly state: ReadingState;
+}
+
+/** No transaction stays open while the reader compares or downloads copies. */
+export class DeviceRecoveryRequired extends Error {
+  constructor(
+    readonly copies: readonly ReadingState[],
+    readonly choose: (index: number) => Promise<void>,
+  ) {
+    super("Several interrupted edits need review");
   }
+}
+
+function recoveredPrefix(scope: ReadingStateScope): `recovered:${ReadingStateScope}:` {
+  assertReadingStateScope(scope);
+  return `recovered:${scope}:`;
+}
+
+async function archiveCopies(scope: ReadingStateScope, copies: readonly PendingWrite[]) {
+  // Stable IDs make another open, a retry, or interrupted cleanup idempotent.
+  for (const { state, write } of copies) {
+    const id = `${recoveredPrefix(scope)}${write.token}` as const;
+    if (!await database.appStateV3.get(id)) await database.appStateV3.put({ id, state });
+  }
+}
+
+export async function readRecoveredCopies(scope: ReadingStateScope): Promise<RecoveredCopy[]> {
+  const prefix = recoveredPrefix(scope);
+  return database.transaction("r", database.appStateV3, async () => {
+    if (await activeClaim(scope)) return [];
+    const records = await database.appStateV3.where("id").startsWith(prefix).toArray();
+    return records.map(({ id, state }) => ({
+      token: id.slice(prefix.length),
+      state: normalizeReadingState(state),
+    }));
+  });
+}
+
+export async function deleteRecoveredCopy(scope: ReadingStateScope, token: string): Promise<void> {
+  assertClaimToken(token);
+  await database.appStateV3.delete(`${recoveredPrefix(scope)}${token}`);
+}
+
+function recoveryChoice(
+  scope: ReadingStateScope,
+  parent: string | null,
+  presented: readonly PendingWrite[],
+  copies: readonly PendingWrite[],
+): DeviceRecoveryRequired {
+  return new DeviceRecoveryRequired(copies.map(({ state }) => state), async (index) => {
+    if (!Number.isInteger(index) || !copies[index]) throw new RangeError("Invalid reading copy");
+    await database.transaction("rw", database.appStateV3, async () => {
+      const stored = await database.appStateV3.get(scope);
+      if (recordToken(stored) !== parent || await activeClaim(scope)) throw new DeviceConflictError();
+      // A burst can replace a value under the same key. Recheck the entire
+      // eligible set, including duplicate copies, before accepting an index.
+      const storage = pendingStorage();
+      if (!storage) throw new Error("Device journal is unavailable");
+      const current = eligibleWrites(pendingWrites(storage, journalPrefix(scope)), parent, null);
+      if (current.length !== presented.length || current.some((entry, i) =>
+        entry.key !== presented[i]?.key || entry.storedValue !== presented[i]?.storedValue
+      )) throw new DeviceConflictError();
+
+      const verified = distinctWrites(current);
+      const chosen = verified[index];
+      if (!chosen) throw new DeviceConflictError();
+      // Both the selected and unselected versions survive any later rollover
+      // or cloud reconciliation. Failed commits leave every journal intact.
+      await archiveCopies(scope, verified);
+      await database.appStateV3.put({ id: scope, state: chosen.state, writeToken: createClaimToken() });
+    });
+    presented.forEach(discardEntry);
+  });
 }
 
 export async function loadReadingState(
   scope: ReadingStateScope,
 ): Promise<ReadingState | undefined> {
   assertReadingStateScope(scope);
-  const pendingSnapshots = readPendingStateSnapshots(scope);
-  let stored: StoredState | undefined;
+  let recovery: ReadingState | undefined;
+  let choice: DeviceRecoveryRequired | undefined;
+  const cleanup: JournalEntry[] = [];
   try {
-    stored = await withTimeout(
-      database.appStateV3.get(scope),
+    const result = await withTimeout(
+      database.transaction("rw", database.appStateV3, async () => {
+        const stored = await database.appStateV3.get(scope);
+        const version = stored ? stored.state?.version : 0;
+        if (stored && (!Number.isInteger(version) || version < 1 || version > CURRENT_SCHEMA_VERSION)) {
+          throw new Error("Unsupported device progress version");
+        }
+        const legacy = readPendingStateSnapshots(scope);
+        const entries = pendingWrites(pendingStorage(), journalPrefix(scope));
+        cleanup.push(...legacy, ...entries);
+        const claim = entries.length ? await activeClaim(scope) : null;
+        const parent = recordToken(stored);
+        const eligible = eligibleWrites(entries, parent, claim);
+        const copies = distinctWrites(eligible);
+        if (copies.length > 1) {
+          if (!claim) choice = recoveryChoice(scope, parent, eligible, copies);
+          // Preserve the copies before showing a choice. A live tab may change
+          // the durable parent while the reader is deciding. Provisional
+          // accounts must finish their server check before exposing any data.
+          await archiveCopies(scope, copies);
+          if (choice) return;
+          return stored && { state: normalizeReadingState(stored.state), token: parent };
+        }
+        const pending = copies[0];
+        // Old journals carry no proof of their parent. They can migrate
+        // unversioned records but cannot supersede a guarded commit.
+        const old = !stored?.writeToken && latestPendingState(
+          legacy.filter((snapshot) => snapshot.domainVersion >= version),
+        );
+        let state: ReadingState | undefined;
+        try {
+          if (stored) state = normalizeReadingState(stored.state);
+        } catch (error) {
+          if (!old && !pending) throw error;
+        }
+        if (!pending && !old && !state) return;
+        const restore = pending ?? (old && (!state || old.state.revision >= state.revision)
+          ? old : undefined);
+        if (!restore && version === CURRENT_SCHEMA_VERSION) {
+          return state && { state, token: parent };
+        }
+        const next = restore?.state ?? state;
+        if (!next) return;
+        if (!restore) {
+          const migration = stagePendingState(scope, next);
+          if (migration) cleanup.push(migration);
+        }
+        const write = pending?.write ?? { token: createClaimToken(), parents: [parent], claim };
+        // Even a successful put can abort at commit. Keep the original
+        // ancestry and key available for the next edit or retry until then.
+        recovery = next;
+        versions.set(next, { scope, token: write.token, pending: { write, entry: pending } });
+        await database.appStateV3.put({ id: scope, state: next, writeToken: write.token });
+        return { state: next, token: write.token };
+      }),
       "Opening device storage",
     );
+    // Throw outside the transaction so the archives commit, but leave the
+    // original journals available until the reader has chosen.
+    if (choice) throw choice;
+    cleanup.forEach(discardEntry);
+    if (result) versions.set(result.state, { scope, token: result.token });
+    return result?.state;
   } catch (error) {
-    // A failed read cannot establish that an older journal is still safe.
-    // Leave it in place for Retry. Only the current journal can recover now.
-    const current = pendingSnapshots.find(
-      (snapshot) => snapshot.domainVersion === CURRENT_SCHEMA_VERSION,
-    );
-    if (current) return current.state;
-    throw error;
+    // Only expose a journal after checking its parent. If the record could
+    // not be read, leave all formats alone until Retry.
+    if (recovery) return recovery;
+    // Even if storage is full the originals are still downloadable. Choosing
+    // a copy will retry archiving atomically with the profile write.
+    throw choice ?? error;
   }
-
-  const storedVersion = stored ? stored.state?.version : 0;
-  if (
-    stored && (
-      !Number.isInteger(storedVersion) ||
-      storedVersion < 1 ||
-      storedVersion > CURRENT_SCHEMA_VERSION
-    )
-  ) {
-    throw new Error("Unsupported device progress version");
-  }
-  // A stale old tab can still publish a higher-revision journal. A v1 mask
-  // would erase v2 counts, and either old format would erase a v3 plan.
-  const pending = latestPendingState(pendingSnapshots.filter((snapshot) => {
-    if (snapshot.domainVersion >= storedVersion) return true;
-    clearPendingStateSnapshot(snapshot);
-    return false;
-  }));
-  let storedState: ReadingState | undefined;
-  try {
-    if (stored) storedState = normalizeReadingState(stored.state);
-  } catch (error) {
-    if (pending) return pending.state;
-    throw error;
-  }
-  if (pending && (!storedState || pending.state.revision >= storedState.revision)) {
-    try {
-      await withTimeout(
-        database.appStateV3.put({ id: scope, state: pending.state }),
-        "Recovering pending progress",
-      );
-      clearSupersededPendingStates(pendingSnapshots, pending.state.revision);
-    } catch {
-      // Keep the compact journal so this recovery can be retried next launch.
-    }
-    return pending.state;
-  }
-
-  for (const snapshot of pendingSnapshots) clearPendingStateSnapshot(snapshot);
-  if (storedState && storedVersion !== CURRENT_SCHEMA_VERSION) {
-    const migrationJournal = stagePendingState(scope, storedState);
-    try {
-      await withTimeout(
-        database.appStateV3.put({ id: scope, state: storedState }),
-        "Migrating device progress",
-      );
-      clearPendingStateSnapshot(migrationJournal);
-    } catch {
-      // Loading remains available from the validated legacy record or the new
-      // journal. A later launch can retry the best-effort write-through.
-    }
-  }
-  return storedState;
 }
 
 /** A second tab can still be on Welcome after another tab has begun reading. */
 export async function createGuestIfAbsent(initial: ReadingState): Promise<boolean> {
   const id = GUEST_READING_STATE_SCOPE;
-  return withTimeout(
+  const token = createClaimToken();
+  const created = await withTimeout(
     database.transaction("rw", database.appStateV3, async () => {
-      if (await database.appStateV3.get(id) || readPendingStateSnapshots(id).length) return false;
-      await database.appStateV3.put({ id, state: initial });
+      if (await database.appStateV3.get(id) || readPendingStateSnapshots(id).length ||
+          pendingWrites(pendingStorage(), journalPrefix(id)).length) return false;
+      await database.appStateV3.put({ id, state: initial, writeToken: token });
       return true;
     }),
     "Starting guest reading",
   );
+  if (created) versions.set(initial, { scope: id, token });
+  return created;
 }
 
-export async function saveReadingState(
+export function saveReadingState(
   scope: ReadingStateScope,
   state: ReadingState,
+  previous: ReadingState | undefined,
 ): Promise<void> {
-  assertReadingStateScope(scope);
-  // localStorage is only a compact write-ahead journal. Its synchronous write
-  // closes the tiny page-reload window before IndexedDB commits; IndexedDB
-  // remains the authoritative local store and clears the matching journal.
-  const earlierPending = readPendingStateSnapshots(scope);
-  const pending = stagePendingState(scope, state);
-  await withTimeout(
-    database.appStateV3.put({ id: scope, state }),
-    "Saving device progress",
-  );
-  clearPendingStateSnapshot(pending);
-  clearSupersededPendingStates(earlierPending, state.revision);
+  return writeProfile(scope, state, previous, "save");
 }
 
-export async function replaceReadingState(
+export function replaceReadingState(
   scope: ReadingStateScope,
   state: ReadingState,
+  previous: ReadingState | undefined,
+  claim?: string,
 ): Promise<void> {
-  assertReadingStateScope(scope);
-  // A scoped replacement overwrites only this profile. Other signed-in users
-  // and the guest profile must remain intact on a shared browser.
-  const earlierPending = readPendingStateSnapshots(scope);
-  const pending = stagePendingState(scope, state);
-  await withTimeout(
-    database.appStateV3.put({ id: scope, state }),
-    "Replacing device progress",
-  );
-  clearPendingStateSnapshot(pending);
-  clearSupersededPendingStates(earlierPending, state.revision);
+  return writeProfile(scope, state, previous, "reconcile", claim);
 }
 
-/** Import and reset take effect only after IndexedDB commits the replacement. */
-export async function commitReadingReplacement(
+/** Import/reset never enter the journal and wait for the actual commit. */
+export function commitReadingReplacement(
   scope: ReadingStateScope,
   state: ReadingState,
+  previous: ReadingState,
+): Promise<void> {
+  return writeProfile(scope, state, previous, "commit");
+}
+
+async function writeProfile(
+  scope: ReadingStateScope,
+  state: ReadingState,
+  previous: ReadingState | undefined,
+  mode: "save" | "reconcile" | "commit",
+  claim: string | null = null,
 ): Promise<void> {
   assertReadingStateScope(scope);
-  // Keep the previous journal intact until commit. Staging a reset or import
-  // would replay a rejected change on the next launch. A timeout cannot cancel
-  // a pending put, so wait for IndexedDB's actual outcome before reporting it.
-  const earlierPending = readPendingStateSnapshots(scope);
-  await database.appStateV3.put({ id: scope, state });
-  clearSupersededPendingStates(earlierPending, state.revision);
+  const base = previous && versions.get(previous);
+  if (base && base.scope !== scope) throw new DeviceConflictError();
+  // A pending adoption lives in the marker until the first server check.
+  if (previous && !base && !claim) throw new DeviceConflictError();
+  const prior = base?.pending;
+  const unchanged = state === previous && base && !prior && !claim && mode === "reconcile";
+  const token = unchanged ? base.token : createClaimToken();
+  if (!token) throw new DeviceConflictError();
+
+  // Rapid taps can precede the first commit. Any prefix of this exact
+  // sequence can be durable on reload, never a different tab's sibling edit.
+  const parents = [...(prior?.write.parents ?? []), base?.token ?? null];
+  const write = { token, parents, claim };
+  const key = prior?.entry?.key ?? journalPrefix(scope) + token;
+  const entry = mode === "commit" || unchanged ? undefined :
+    stageWrite(pendingStorage(), key, write, state);
+  if (mode !== "commit" && !unchanged) {
+    versions.set(state, { scope, token, pending: { write, entry } });
+  }
+  let archived: PendingWrite[] = [];
+  const operation = database.transaction("rw", database.appStateV3, async () => {
+    const stored = await database.appStateV3.get(scope);
+    if (await activeClaim(scope) !== claim) throw new DeviceConflictError();
+    if (stored?.writeToken === token) return; // Already recovered by another tab.
+    const parent = recordToken(stored);
+    if (!parents.includes(parent)) throw new DeviceConflictError();
+    if (mode !== "commit" && !unchanged && !claim && stored) {
+      // A third tab can advance the parent before either interrupted edit
+      // opens a chooser. Archive both with the winning save or cloud refresh.
+      // Never promote an old branch or resurrect one after reset/import.
+      const others = pendingWrites(pendingStorage(), journalPrefix(scope), key);
+      const siblings = eligibleWrites(others, parent, null);
+      const copies = distinctWrites(siblings);
+      if (copies.length > 1) {
+        await archiveCopies(scope, copies);
+        archived = siblings;
+      }
+    }
+    if (!unchanged) await database.appStateV3.put({ id: scope, state, writeToken: token });
+  });
+  try {
+    if (mode === "commit") await operation;
+    else await withTimeout(operation, mode === "save" ? "Saving device progress" : "Replacing device progress");
+  } catch (error) {
+    if (error instanceof DeviceConflictError) discardEntry(entry);
+    throw error;
+  }
+  versions.set(state, { scope, token });
+  archived.forEach(discardEntry);
+  discardEntry(entry);
+  discardEntry(prior?.entry);
 }
 
 /**
@@ -568,11 +694,16 @@ export async function stagePendingGuestAdoption(
     claimToken: createClaimToken(),
   };
   await withTimeout(
-    database.appStateV3.put({
-      id,
-      state: candidate.state,
-      kind: PENDING_GUEST_ADOPTION_KIND,
-      claimToken: candidate.claimToken,
+    database.transaction("rw", database.appStateV3, async () => {
+      if (await database.appStateV3.get(scope) || await database.appStateV3.get(id)) {
+        throw new DeviceConflictError();
+      }
+      await database.appStateV3.put({
+        id,
+        state: candidate.state,
+        kind: PENDING_GUEST_ADOPTION_KIND,
+        claimToken: candidate.claimToken,
+      });
     }),
     "Saving pending guest adoption",
   );
@@ -708,15 +839,15 @@ export async function claimLegacyReadingState(
   if (!snapshot || snapshot.claimToken !== claimToken) return undefined;
 
   let claimed = false;
-  let claimJournal: PendingStateSnapshot | undefined;
+  const writeToken = createClaimToken();
   await withTimeout(
     database.transaction("rw", database.appStateV3, async () => {
       const stored = await database.appStateV3.get(LEGACY_STATE_ID);
       const pending = readLegacyPendingValue();
       if (legacyClaimToken(stored, pending.value) !== claimToken) return;
 
-      claimJournal = stagePendingState(scope, snapshot.state);
-      await database.appStateV3.put({ id: scope, state: snapshot.state });
+      if (await database.appStateV3.get(scope) || await activeClaim(scope)) return;
+      await database.appStateV3.put({ id: scope, state: snapshot.state, writeToken });
       await database.appStateV3.delete(LEGACY_STATE_ID);
       claimed = true;
     }),
@@ -724,7 +855,7 @@ export async function claimLegacyReadingState(
   );
 
   if (!claimed) return undefined;
-  clearPendingStateSnapshot(claimJournal);
+  versions.set(snapshot.state, { scope, token: writeToken });
 
   // localStorage cannot join the IndexedDB transaction. Remove only the exact
   // legacy journal that contributed to this claim, and only after the scoped

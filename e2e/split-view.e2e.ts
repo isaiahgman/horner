@@ -21,7 +21,7 @@ test("resizing beside Books preserves the next tap in an expanded reading", asyn
 
   for (const [width, height] of [
     [375, 926], [592, 834], [659, 720], [660, 720], [678, 1024], [744, 560], [810, 390],
-  ]) {
+  ] as const) {
     await test.step(`${width} × ${height}`, async () => {
       await page.setViewportSize({ width, height });
       await expectNoHorizontalOverflow(page);
@@ -53,7 +53,7 @@ test("resizing beside Books preserves the next tap in an expanded reading", asyn
 test("landscape keeps the chapter list in reach without scrolling past the illustration", async ({ page }) => {
   await openToday(page);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  for (const [width, height, visible] of [[568, 320, 1], [810, 390, 5], [1024, 768, 10]]) {
+  for (const [width, height, visible] of [[568, 320, 1], [810, 390, 5], [1024, 768, 10]] as const) {
     await page.setViewportSize({ width, height });
     await expectNoHorizontalOverflow(page);
     await expectTappable(page.locator(".check-button").nth(visible - 1));
@@ -66,7 +66,7 @@ test("open view keeps progress and navigation beside a scrolled reading", async 
   await openToday(page);
   await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
   await page.getByRole("button", { name: "Read more from Gospels" }).click();
-  for (const [width, height] of [[713, 544], [713, 496], [600, 470], [625, 545], [810, 390]]) {
+  for (const [width, height] of [[713, 544], [713, 496], [600, 470], [625, 545], [810, 390]] as const) {
     await test.step(`${width} × ${height}`, async () => {
       await page.setViewportSize({ width, height });
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));

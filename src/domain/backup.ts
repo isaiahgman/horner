@@ -10,8 +10,10 @@ import {
   CURRENT_SCHEMA_VERSION,
   DEFAULT_DAILY_GOAL,
   LEGACY_MAX_DAILY_GOAL,
-  MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   MAX_DAILY_GOAL,
+  MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
+  isDailyGoal,
+  isStartList,
   MAX_READING_HISTORY_SESSIONS,
   plannedCount,
   readingDateFor,
@@ -76,7 +78,7 @@ function hasExactListKeys(value: Record<string, unknown>): boolean {
 
 function normalizeGoal(value: unknown, description: string, limit: number): number {
   if (value === undefined) return DEFAULT_DAILY_GOAL;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > LEGACY_MAX_DAILY_GOAL) {
+  if (!isDailyGoal(value, LEGACY_MAX_DAILY_GOAL)) {
     throw new Error(`${description} has an invalid daily goal`);
   }
   // Earlier schema 3 profiles could plan up to 100. Keep archived goals
@@ -98,10 +100,7 @@ function normalizeSession(
   }
   const goal = normalizeGoal(value.goal, description, goalLimit);
   const { startList = 0 } = value;
-  if (
-    typeof startList !== "number" || !Number.isSafeInteger(startList) ||
-    startList < 0 || startList >= LIST_IDS.length
-  ) {
+  if (!isStartList(startList)) {
     throw new Error(`${description} has an invalid starting list`);
   }
   const completionValue =
@@ -311,7 +310,7 @@ export function normalizeReadingState(value: unknown): ReadingState {
   };
 }
 
-export function parseBackupJson(json: string, now: Date = new Date()): ReadingState {
+export function parseBackupJson(json: string, now: Date): ReadingState {
   const state = normalizeReadingState(JSON.parse(json) as unknown);
   if (state.revision > MAX_IMPORT_REVISION) {
     throw new Error(

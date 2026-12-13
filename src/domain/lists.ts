@@ -194,11 +194,15 @@ export function chapterAt(listId: ListId, cursor: number): ChapterReference {
   return chapter;
 }
 
+// Saving the journal resolves ten IDs per archived day on every tap.
+// Keep the index private and list-scoped so misplaced IDs still fail validation.
+const cursorsByList = new Map(READING_LISTS.map(({ id, chapters }) => [
+  id, new Map(chapters.map((chapter, cursor) => [chapter.id, cursor])),
+]));
+
 export function cursorForChapter(listId: ListId, chapterId: ChapterId): number {
-  const cursor = READING_LIST_BY_ID[listId].chapters.findIndex(
-    ({ id }) => id === chapterId,
-  );
-  if (cursor === -1) {
+  const cursor = cursorsByList.get(listId)?.get(chapterId);
+  if (cursor === undefined) {
     throw new RangeError(`${chapterId} is not part of list ${listId}`);
   }
   return cursor;

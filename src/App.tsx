@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import type { User } from "firebase/auth";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 
 import {
+  type CloudAccount,
   isCloudDataError,
   isCloudPermissionError,
   isVerifiedGoogleAccount,
@@ -12,79 +12,65 @@ import {
   clearPendingGuestAdoption,
   commitReadingReplacement,
   createGuestIfAbsent,
-  claimLegacyReadingState,
+  deleteRecoveredCopy,
+  DeviceConflictError,
+  DeviceRecoveryRequired,
   GUEST_READING_STATE_SCOPE,
   loadReadingState,
   readExplicitSignInIntent,
   readPendingGuestAdoption,
-  readLegacyReadingState,
+  readRecoveredCopies,
   replaceReadingState,
   saveReadingState,
   stageExplicitSignInIntent,
-  stagePendingGuestAdoption,
-  userReadingStateScope,
   type PendingGuestAdoption,
-  type ReadingStateScope,
+  type RecoveredCopy,
   type UserReadingStateScope,
 } from "./data/database.js";
 import {
-  decideReconciliation,
-  resolveLoadedCloudState,
-} from "./data/reconcile.js";
-import { bibleLinkFor } from "./domain/bible-links.js";
+  accountProfile,
+  guestProfile,
+  openAccountProfile,
+  type ActiveProfile,
+  type AccountProfile,
+  type SignInChoice,
+} from "./data/profile.js";
+import { resolveLoadedCloudState, type ReconciliationPolicy } from "./data/reconcile.js";
 import { parseBackupJson, serializeBackup } from "./domain/backup.js";
-import {
-  LIST_IDS,
-  READING_LIST_BY_ID,
-  type ListId,
-} from "./domain/lists.js";
+import type { ListId } from "./domain/lists.js";
 import {
   extraCount,
-  chapterAtOffset,
   completeNextAdditionalChapter,
   plannedCompletedCount,
+  totalCompletedCount,
   dailyGoal,
-  plannedCount,
-  plannedLists,
   setDailyGoal,
   DEFAULT_DAILY_GOAL,
   DEFAULT_ROLLOVER_HOUR,
   createInitialState,
-  MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   rebaseReadingState,
   resetReadingState,
   rolloverIfNeeded,
-  setCompletion,
+  setPlannedCompletion,
   setReadingSettings,
   undoLastAdditionalChapter,
-  type ReadingSession,
   type ReadingState,
 } from "./domain/state.js";
 
 import { isQaPreview, qaCommitSha, qaPrNumber } from "./qa-preview.js";
-import { Engraving } from "./Engraving.js";
+import { TodayView, useContinuation } from "./TodayView.js";
+import { formatDate, formatHour } from "./reading-format.js";
 import { PlanPicker, GoalPreference } from "./PlanPicker.js";
 import { HistoryView } from "./HistoryView.js";
+import { RecoveredCopies, RecoveryView } from "./RecoveryView.js";
+import { Diagnostics } from "./Diagnostics.js";
+import { CloudOperationTimeoutError, SYNC_LABELS, useSyncStatus } from "./sync-status.js";
 import { StoragePreference } from "./StoragePreference.js";
 import { AppearanceSlider } from "./AppearanceSlider.js";
 import { saveAppearance, type Appearance } from "./appearance.js";
 
 type View = "today" | "history" | "settings";
-type SyncStatus = "local" | "syncing" | "saved" | "offline" | "denied" | "error";
-
-const SYNC_LABELS = {
-  local: "Device only",
-  saved: "Cloud saved",
-  syncing: "Syncing with cloud…",
-  offline: "Cloud unavailable",
-  error: "Cloud copy needs attention",
-} satisfies Record<Exclude<SyncStatus, "denied">, string>;
-
-interface ActiveProfileSnapshot {
-  readonly generation: number;
-  readonly scope: ReadingStateScope;
-  readonly userId: string | null;
-}
+type ReviewReason = "conflict" | "setup" | "device";
 
 interface PendingGuestAdoptionGuard {
   readonly claimToken: string | null;
@@ -96,8 +82,6 @@ const CLOUD_OPERATION_TIMEOUT_MS = 15_000;
 // This is only a one-time local-storage migration marker. It is not an access
 // control rule; cloud authorization is UID-scoped in firestore.rules.
 const LEGACY_OWNER_EMAIL = isQaPreview ? undefined : "isaiahgathala@gmail.com";
-
-class CloudOperationTimeoutError extends Error {}
 
 function withCloudTimeout<Value>(operation: Promise<Value>): Promise<Value> {
   return new Promise((resolve, reject) => {
@@ -159,429 +143,6 @@ function NavIcon({ view }: { readonly view: View }) {
   );
 }
 
-function formatDate(dateKey: string, includeYear = false): string {
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: "long",
-    year: includeYear ? "numeric" : undefined,
-    month: "long",
-    day: "numeric",
-  }).format(new Date(`${dateKey}T12:00:00`));
-}
-
-function formatHour(hour: number): string {
-  if (hour === 0) return "12:00 a.m.";
-  if (hour < 12) return `${hour}:00 a.m.`;
-  if (hour === 12) return "12:00 p.m.";
-  return `${hour - 12}:00 p.m.`;
-}
-
-function initialAdditionalRevealCount(completedAdditional: number): number {
-  const completeBatches = Math.ceil(completedAdditional / 3);
-  return Math.min(
-    Math.max(3, completeBatches * 3),
-    MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - 1,
-  );
-}
-
-function ReadingProgress({ completed, goal }: { readonly completed: number; readonly goal: number }) {
-  if (goal > 20) {
-    return (
-      <svg className="progress-track continuous" viewBox={`0 0 ${goal} 1`} preserveAspectRatio="none" aria-hidden="true">
-        <rect width={completed} height="1" fill="var(--ink)" />
-      </svg>
-    );
-  }
-  return (
-    <span className="progress-track" aria-hidden="true">
-      {Array.from({ length: goal }, (_, index) => (
-        <span key={index} className={index < completed ? "filled" : ""} />
-      ))}
-    </span>
-  );
-}
-
-function CheckMark({ checked }: { readonly checked: boolean }) {
-  return (
-    <span aria-hidden="true">
-      {checked && (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m5 12 5 5 9-10" />
-        </svg>
-      )}
-    </span>
-  );
-}
-
-function HistoryMark({ checked, label }: { readonly checked: boolean; readonly label: string }) {
-  return (
-    <span className="history-mark" role="img" aria-label={`${checked ? "Read" : "Unread"}: ${label}`}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d={checked ? "m5 12 5 5 9-10" : "M7 12h10"} />
-      </svg>
-    </span>
-  );
-}
-
-function OpenArrow() {
-  return (
-    <svg className="open-arrow" aria-hidden="true" viewBox="0 0 20 20">
-      <path d="M4 16 16 4M5 4h11v11" />
-    </svg>
-  );
-}
-
-function SessionRows({
-  session,
-  interactive,
-  onChange,
-  onContinue,
-  expandedListId,
-  afterRow,
-}: {
-  readonly session: ReadingSession;
-  readonly interactive: boolean;
-  readonly onChange?: ((listId: ListId, completed: boolean, offset: number) => void) | undefined;
-  readonly onContinue?: ((listId: ListId) => void) | undefined;
-  readonly expandedListId?: ListId | null | undefined;
-  readonly afterRow?: ((listId: ListId) => ReactNode) | undefined;
-}) {
-  return (
-    <div className="chapter-list">
-      {plannedLists(session).flatMap((listId) => {
-        const planned = plannedCount(session, listId);
-        const completed = session.completedCounts[listId];
-        return Array.from({ length: planned }, (_, offset) => {
-          const reference = chapterAtOffset(session, listId, offset);
-          const label = reference.label;
-          const link = bibleLinkFor(reference);
-          const checked = offset < completed;
-          const last = offset === planned - 1;
-          const actionable = checked ? last || offset === completed - 1 : offset === completed;
-          const additional = extraCount(session, listId);
-          const canContinue = last && checked && Boolean(onContinue);
-          const expanded = expandedListId === listId;
-          const continuationId = `continue-${session.readingDate}-${listId}`;
-          return (
-            <div className="chapter-section" key={`${listId}-${offset}`}>
-              <div className={`chapter-row ${checked ? "is-complete" : ""} ${canContinue ? "has-continuation" : ""}`}>
-                {onChange ? (
-                  <button
-                    className="check-button"
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    aria-label={`${checked ? "Mark unread" : "Mark read"}: ${label}`}
-                    disabled={!interactive || !actionable}
-                    title={actionable ? undefined : checked ? "Undo the later chapter first" : "Read the preceding chapter first"}
-                    onClick={() => onChange(listId, !checked, offset)}
-                  >
-                    <CheckMark checked={checked} />
-                  </button>
-                ) : (
-                  <HistoryMark checked={checked} label={label} />
-                )}
-                <div className="chapter-copy">
-                  <a
-                    href={link.href}
-                    target={link.target}
-                    rel={link.rel}
-                    referrerPolicy="no-referrer"
-                    aria-label={`Open ${label} on ESV.org in a new tab`}
-                  >
-                    {label}
-                  </a>
-                  <span className="list-name">
-                    {LIST_IDS.indexOf(listId) + 1} · {READING_LIST_BY_ID[listId].name}
-                    {planned > 1 && ` · ${offset + 1}/${planned}`}
-                  </span>
-                </div>
-                {canContinue ? (
-                  <button
-                    className="continue-button"
-                    type="button"
-                    aria-expanded={expanded}
-                    aria-controls={expanded ? continuationId : undefined}
-                    aria-label={expanded
-                      ? `Show less from ${READING_LIST_BY_ID[listId].name}`
-                      : additional > 0
-                        ? `Continue ${READING_LIST_BY_ID[listId].name}; ${additional} additional ${additional === 1 ? "chapter" : "chapters"} read`
-                        : `Read more from ${READING_LIST_BY_ID[listId].name}`}
-                    onClick={() => onContinue?.(listId)}
-                  >
-                    <span>{expanded ? "Less" : additional > 0 ? `+${additional}` : "More"}</span>
-                  </button>
-                ) : (
-                  <OpenArrow />
-                )}
-              </div>
-              {last && afterRow?.(listId)}
-            </div>
-          );
-        });
-      })}
-    </div>
-  );
-}
-
-function AdditionalChapterRow({
-  session,
-  listId,
-  offset,
-  checked,
-  interactive,
-  onChange,
-}: {
-  readonly session: ReadingSession;
-  readonly listId: ListId;
-  readonly offset: number;
-  readonly checked: boolean;
-  readonly interactive: boolean;
-  readonly onChange?: ((completed: boolean) => void) | undefined;
-}) {
-  const reference = chapterAtOffset(session, listId, offset);
-  const link = bibleLinkFor(reference);
-  const firstChapter = READING_LIST_BY_ID[listId].chapters[0];
-  const beginsAgain = offset > 0 && reference.id === firstChapter?.id;
-  const positionId = `additional-position-${session.readingDate}-${listId}-${offset}`;
-
-  return (
-    <>
-      {beginsAgain && <p className="loop-note">List begins again</p>}
-      <div className={`additional-row ${checked ? "is-complete" : "is-upcoming"} ${interactive ? "is-actionable" : ""}`}>
-        {onChange ? (
-          <button
-            className="additional-check"
-            type="button"
-            role="checkbox"
-            aria-checked={checked}
-            aria-label={`${checked ? "Mark additional chapter unread" : "Mark additional chapter read"}: ${reference.label}`}
-            aria-describedby={positionId}
-            disabled={!interactive}
-            onClick={() => onChange(!checked)}
-          >
-            <CheckMark checked={checked} />
-          </button>
-        ) : (
-          <HistoryMark checked={checked} label={reference.label} />
-        )}
-        <div className="additional-copy">
-          <a
-            href={link.href}
-            target={link.target}
-            rel={link.rel}
-            referrerPolicy="no-referrer"
-            aria-label={`Open additional ${reference.label} on ESV.org in a new tab`}
-            aria-describedby={positionId}
-          >
-            {reference.label}
-          </a>
-          <span id={positionId} className="list-name">Additional chapter {offset - plannedCount(session, listId) + 1}</span>
-        </div>
-        <OpenArrow />
-      </div>
-    </>
-  );
-}
-
-function AdditionalReadingPanel({
-  session,
-  listId,
-  revealedCount,
-  showEarlier,
-  interactive,
-  onToggleEarlier,
-  onShowNext,
-  onCollapse,
-  onComplete,
-  onUndo,
-}: {
-  readonly session: ReadingSession;
-  readonly listId: ListId;
-  readonly revealedCount: number;
-  readonly showEarlier: boolean;
-  readonly interactive: boolean;
-  readonly onToggleEarlier: () => void;
-  readonly onShowNext: () => void;
-  readonly onCollapse: () => void;
-  readonly onComplete: (expectedCompletedCount: number) => void;
-  readonly onUndo: (expectedCompletedCount: number) => void;
-}) {
-  const panel = useRef<HTMLElement>(null);
-  const focusNext = useRef(false);
-  // Keep navigation changes separate from ordinary chapter taps.
-  useLayoutEffect(() => {
-    const root = panel.current;
-    if (!root) return;
-    if (showEarlier) {
-      root.querySelector(".additional-row")?.scrollIntoView({ block: "nearest" });
-      return;
-    }
-    const target = root.querySelector<HTMLButtonElement>(
-      '.additional-check[aria-checked="false"]:enabled, .show-next-button',
-    ) ?? root.querySelector<HTMLButtonElement>(".additional-check:enabled");
-    if (focusNext.current) {
-      focusNext.current = false;
-      target?.focus({ preventScroll: true });
-    }
-    (target?.closest(".additional-row") ?? target)?.scrollIntoView({ block: "nearest" });
-  }, [listId, revealedCount, showEarlier]);
-  const completed = session.completedCounts[listId];
-  const additional = extraCount(session, listId);
-  const planned = plannedCount(session, listId);
-  const boundedRevealed = Math.min(
-    Math.max(revealedCount, initialAdditionalRevealCount(additional)),
-    MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - planned,
-  );
-  // Keep the latest completed chapter, the next chapter, and a small preview
-  // visible as the reader undoes across previously revealed batch boundaries.
-  const compactVisibleEnd = Math.min(
-    boundedRevealed,
-    Math.max(6, additional + 3),
-  );
-  const compactedCount = Math.max(0, compactVisibleEnd - 6);
-  const hiddenCount = showEarlier ? 0 : compactedCount;
-  const visibleEnd = showEarlier ? boundedRevealed : compactVisibleEnd;
-  const offsets = Array.from(
-    { length: visibleEnd - hiddenCount },
-    (_, index) => hiddenCount + index + planned,
-  );
-  const listName = READING_LIST_BY_ID[listId].name;
-  const panelId = `continue-${session.readingDate}-${listId}`;
-  const headingId = `${panelId}-heading`;
-  const nextBatchSize = Math.min(3, MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - planned - boundedRevealed);
-  const canRevealNextBatch = additional >= boundedRevealed && nextBatchSize > 0;
-
-  return (
-    <section
-      ref={panel}
-      className="continuation-panel"
-      id={panelId}
-      aria-labelledby={headingId}
-    >
-      <div className="continuation-heading">
-        <h3 id={headingId}>More from {listName}</h3>
-        <span role="status">{additional} today</span>
-      </div>
-
-      {compactedCount > 0 && (
-        <button
-          className="earlier-chapters-button"
-          type="button"
-          aria-expanded={showEarlier}
-          aria-controls={`${panelId}-chapters`}
-          onClick={() => {
-            focusNext.current = showEarlier;
-            onToggleEarlier();
-          }}
-        >
-          {showEarlier ? "Hide" : "Show"} {compactedCount} earlier additional {compactedCount === 1 ? "chapter" : "chapters"}
-        </button>
-      )}
-
-      <div className="additional-list" id={`${panelId}-chapters`}>
-        {offsets.map((offset) => {
-          const checked = offset < completed;
-          const isLatestCompleted = checked && offset === completed - 1;
-          const isNext = !checked && offset === completed;
-          return (
-            <AdditionalChapterRow
-              key={offset}
-              session={session}
-              listId={listId}
-              offset={offset}
-              checked={checked}
-              interactive={interactive && (isLatestCompleted || isNext)}
-              onChange={(nextChecked) => {
-                if (nextChecked) onComplete(completed);
-                else onUndo(completed);
-              }}
-            />
-          );
-        })}
-      </div>
-
-      {canRevealNextBatch && (
-        <button className="show-next-button" type="button" onClick={() => {
-          focusNext.current = true;
-          onShowNext();
-        }}>
-          Show next {nextBatchSize} {nextBatchSize === 1 ? "chapter" : "chapters"}
-        </button>
-      )}
-      {completed === MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION && (
-        <p className="continuation-limit" role="status">
-          This reading day has reached the per-list safety limit.
-        </p>
-      )}
-      <button className="collapse-continuation" type="button" onClick={() => {
-        const toggle = panel.current?.parentElement?.querySelector<HTMLButtonElement>(".continue-button");
-        onCollapse();
-        toggle?.focus({ preventScroll: true });
-        toggle?.scrollIntoView({ block: "nearest" });
-      }}>
-        Collapse
-      </button>
-    </section>
-  );
-}
-
-function HistoryAdditionalReading({ session }: { readonly session: ReadingSession }) {
-  const [openLists, setOpenLists] = useState<ReadonlySet<ListId>>(() => new Set());
-  const listsWithAdditionalReading = LIST_IDS.filter(
-    (listId) => extraCount(session, listId) > 0,
-  );
-  if (listsWithAdditionalReading.length === 0) return null;
-
-  return (
-    <section className="history-additional" aria-label="Additional chapters">
-      <div className="history-additional-heading">
-        <strong>{dailyGoal(session) === 10 ? "Beyond the ten" : "Beyond the goal"}</strong>
-        <span>+{extraCount(session)}</span>
-      </div>
-      {listsWithAdditionalReading.map((listId) => {
-        const additional = extraCount(session, listId);
-        return (
-          <details
-            className="history-additional-group"
-            key={listId}
-            onToggle={(event) => {
-              const open = event.currentTarget.open;
-              setOpenLists((current) => {
-                const next = new Set(current);
-                if (open) next.add(listId);
-                else next.delete(listId);
-                return next;
-              });
-            }}
-          >
-            <summary>
-              <span>{READING_LIST_BY_ID[listId].name}</span>
-              <small>
-                +{additional} {additional === 1 ? "chapter" : "chapters"}
-                <span className="history-toggle" aria-hidden="true" />
-              </small>
-            </summary>
-            {openLists.has(listId) && (
-              <div className="additional-list is-history">
-                {Array.from({ length: additional }, (_, index) => index + plannedCount(session, listId)).map((offset) => (
-                  <AdditionalChapterRow
-                    key={offset}
-                    session={session}
-                    listId={listId}
-                    offset={offset}
-                    checked
-                    interactive={false}
-                  />
-                ))}
-              </div>
-            )}
-          </details>
-        );
-      })}
-    </section>
-  );
-}
-
 export function App() {
   const [state, setState] = useState<ReadingState>();
   const [view, setView] = useState<View>("today");
@@ -602,68 +163,53 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const [reloadRequired, setReloadRequired] = useState<"conflict" | "setup">();
-  const [account, setAccount] = useState<User | null>();
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
+  const [reloadRequired, setReloadRequired] = useState<ReviewReason>();
+  const [account, setAccount] = useState<CloudAccount | null>();
+  const { syncStatus, setSyncStatus, resetDiagnostics, lastSync, issue } = useSyncStatus();
   const [setupPending, setSetupPending] = useState(false);
   const [welcome, setWelcome] = useState(false);
   const [includeGuest, setIncludeGuest] = useState(false);
   const [reconciling, setReconciling] = useState(true);
   const [storageError, setStorageError] = useState("");
   const [profileOpenError, setProfileOpenError] = useState("");
-  const [expandedListId, setExpandedListId] = useState<ListId | null>(null);
-  const [revealedAdditionalCounts, setRevealedAdditionalCounts] = useState<
-    Partial<Record<ListId, number>>
-  >({});
-  const [showEarlierAdditional, setShowEarlierAdditional] = useState(false);
+  const [recovery, setRecovery] = useState<DeviceRecoveryRequired>();
+  const [copies, setCopies] = useState<readonly RecoveredCopy[]>([]);
+  const continuation = useContinuation();
   const stateRef = useRef<ReadingState | undefined>(undefined);
-  const accountRef = useRef<User | null>(null);
-  const storageScopeRef = useRef<ReadingStateScope>(GUEST_READING_STATE_SCOPE);
-  const authGenerationRef = useRef(0);
+  const profileRef = useRef<ActiveProfile>(guestProfile());
   const cloudWriteRef = useRef(0);
   const localWriteRef = useRef(0);
+  const localSave = useRef<Promise<void> | undefined>(undefined);
   const activeCloudReconciliationRef = useRef<{
-    readonly generation: number;
+    readonly profile: AccountProfile;
     readonly promise: Promise<void>;
-    readonly userId: string;
   } | undefined>(undefined);
   const reconcilingRef = useRef(true);
   const interactionLockCountRef = useRef(1);
   const initialAuthPendingRef = useRef(true);
   // A storage event in another tab is never consent to transfer guest data.
   // Bind the choice to the UID returned by this tab's actual popup.
-  type SignInChoice = { uid: string; initial: ReadingState };
   const signInChoiceRef = useRef<Promise<SignInChoice | null> | null>(null);
   const authObserverReadyRef = useRef(false);
   const authObserverUnsubscribeRef = useRef<(() => void) | undefined>(undefined);
   const authActionRef = useRef<"sign-in" | "sign-out" | undefined>(undefined);
   const pendingGuestAdoptionRef = useRef<PendingGuestAdoptionGuard | undefined>(undefined);
-  const cloudReviewRef = useRef(false);
+  const reviewRef = useRef(false);
   const cloudDataErrorRef = useRef(false);
   const mountedRef = useRef(true);
   const importInputRef = useRef<HTMLInputElement>(null);
   const importButtonRef = useRef<HTMLButtonElement>(null);
-  const returnFocusAfterPreview = useRef<ActiveProfileSnapshot | null>(null);
+  const returnFocusAfterPreview = useRef<ActiveProfile | null>(null);
   const restoreDialog = useRef<HTMLDialogElement>(null);
   const [preview, setPreview] = useState<{
-    profile: ActiveProfileSnapshot;
+    profile: ActiveProfile;
     fileName: string;
     backup: ReadingState;
     decide: (confirmed: boolean) => void;
   } | null>(null);
 
-  const captureActiveProfile = (): ActiveProfileSnapshot => ({
-    generation: authGenerationRef.current,
-    scope: storageScopeRef.current,
-    userId: accountRef.current?.uid ?? null,
-  });
-
-  const isActiveProfile = (profile: ActiveProfileSnapshot): boolean => (
-    mountedRef.current
-    && profile.generation === authGenerationRef.current
-    && profile.scope === storageScopeRef.current
-    && profile.userId === (accountRef.current?.uid ?? null)
-  );
+  const isActiveProfile = (profile: ActiveProfile): boolean =>
+    mountedRef.current && profile === profileRef.current;
 
   useLayoutEffect(() => {
     if (!preview) {
@@ -714,9 +260,9 @@ export function App() {
     unlockInteractions();
   };
 
-  const requireCloudReview = (reason: "conflict" | "setup") => {
-    if (cloudReviewRef.current) return;
-    cloudReviewRef.current = true;
+  const requireReview = (reason: ReviewReason) => {
+    if (reviewRef.current) return;
+    reviewRef.current = true;
     setSyncStatus("denied");
     lockInteractions();
     setReloadRequired(reason);
@@ -727,7 +273,7 @@ export function App() {
   // suppress every subsequent save and let that document win on the next read.
   // Pause edits if we can't finish the handoff, including a changed claim token.
   const finishGuestAdoption = async (
-    profile: ActiveProfileSnapshot,
+    profile: ActiveProfile,
     scope: UserReadingStateScope,
     candidate: PendingGuestAdoption,
     savedLocally: boolean,
@@ -737,7 +283,7 @@ export function App() {
       .catch(() => false);
     if (!isActiveProfile(profile)) return false;
     if (!cleared) {
-      requireCloudReview("setup");
+      requireReview("setup");
       return false;
     }
     clearPendingGuestAdoptionGuard(scope, candidate.claimToken);
@@ -746,16 +292,12 @@ export function App() {
   };
 
   const submitCloudSave = (next: ReadingState) => {
-    const user = accountRef.current;
-    if (!user || cloudDataErrorRef.current) return;
-    const userScope = userReadingStateScope(user.uid);
-    if (pendingGuestAdoptionRef.current?.scope === userScope) {
-      // Until a server read proves this account is new, guest-derived local
-      // progress must never enter Firestore through an ordinary setDoc.
-      return;
-    }
-    const generation = authGenerationRef.current;
-    const userId = user.uid;
+    const profile = profileRef.current;
+    if (!profile.account || cloudDataErrorRef.current || reviewRef.current) return;
+    // Until a server read proves this account is new, guest-derived local
+    // progress must never enter Firestore through an ordinary setDoc.
+    if (pendingGuestAdoptionRef.current?.scope === profile.scope) return;
+    const userId = profile.account.uid;
     const writeId = ++cloudWriteRef.current;
     setSyncStatus(navigator.onLine ? "syncing" : "offline");
 
@@ -763,14 +305,14 @@ export function App() {
     // IndexedDB copy remains the durable offline source for later retries.
     void withCloudTimeout(loadCloudModule())
       .then((cloud) => {
-        if (generation !== authGenerationRef.current || accountRef.current?.uid !== userId) return;
+        if (!isActiveProfile(profile) || reviewRef.current) return;
         return cloud.saveCloudState(userId, next);
       })
       .then(() => {
         if (
+          !reviewRef.current && stateRef.current === next &&
           writeId === cloudWriteRef.current &&
-          generation === authGenerationRef.current &&
-          accountRef.current?.uid === userId
+          isActiveProfile(profile)
         ) {
           setSyncStatus("saved");
         }
@@ -778,103 +320,81 @@ export function App() {
       .catch((error: unknown) => {
         if (
           writeId !== cloudWriteRef.current ||
-          generation !== authGenerationRef.current ||
-          accountRef.current?.uid !== userId
+          !isActiveProfile(profile)
         ) return;
         if (isCloudPermissionError(error)) {
-          requireCloudReview("conflict");
+          requireReview("conflict");
         } else {
-          setSyncStatus("offline");
+          setSyncStatus("offline", error);
         }
       });
   };
 
-  const submitLocalSave = (next: ReadingState) => {
-    const scope = storageScopeRef.current;
+  const persistState = (next: ReadingState, queueCloudSave = true) => {
+    const previous = stateRef.current;
+    if (!previous || next === previous || reviewRef.current) return;
+    const profile = profileRef.current;
     const writeId = ++localWriteRef.current;
-    // IndexedDB transactions are opened immediately and therefore retain
-    // invocation order even if React renders several quick taps together.
-    void saveReadingState(scope, next)
-      .then(() => {
-        if (
-          writeId === localWriteRef.current
-          && scope === storageScopeRef.current
-        ) setStorageError("");
-      })
-      .catch(() => {
-        if (
-          writeId === localWriteRef.current
-          && scope === storageScopeRef.current
-        ) {
-          setStorageError("This device could not save locally. Keep cloud protection on or export a backup before closing.");
-        }
-      });
-  };
-
-  const persistState = (next: ReadingState) => {
-    if (next === stateRef.current) return;
     stateRef.current = next;
     setState(next);
-    submitLocalSave(next);
-    submitCloudSave(next);
+    const uploading = profile.account && queueCloudSave &&
+      !cloudDataErrorRef.current && !pendingGuestAdoptionRef.current;
+    if (uploading) setSyncStatus(navigator.onLine ? "syncing" : "offline");
+
+    // Render immediately. Submit only edits accepted by the scoped device
+    // transaction so a stale tab cannot race ahead of the cloud revision.
+    localSave.current = saveReadingState(profile.scope, next, previous)
+      .then(() => {
+        if (!isActiveProfile(profile)) return;
+        if (writeId === localWriteRef.current) setStorageError("");
+        if (queueCloudSave) submitCloudSave(next);
+      })
+      .catch((error: unknown) => {
+        if (!isActiveProfile(profile)) return;
+        if (error instanceof DeviceConflictError) {
+          requireReview("device");
+        } else if (writeId === localWriteRef.current) {
+          setStorageError("This device could not save locally. Export a backup before closing.");
+          if (uploading) setSyncStatus("offline");
+        }
+      });
   };
 
   const rolloverLocalState = (queueCloudSave = true) => {
     if (pendingGuestAdoptionRef.current?.claimToken) return;
     const current = stateRef.current;
-    if (!current) return;
-    const next = rolloverIfNeeded(current, new Date());
-    if (next === current) return;
-    stateRef.current = next;
-    setState(next);
-    submitLocalSave(next);
-    if (queueCloudSave) submitCloudSave(next);
+    if (current) persistState(rolloverIfNeeded(current, new Date()), queueCloudSave);
   };
 
-  const requestCloudReconciliation = (
-    requestedUser: User | null = accountRef.current,
-  ): Promise<void> => {
-    if (!requestedUser || !stateRef.current) return Promise.resolve();
-    const requestedScope = userReadingStateScope(requestedUser.uid);
-    if (
-      cloudReviewRef.current ||
-      accountRef.current?.uid !== requestedUser.uid ||
-      storageScopeRef.current !== requestedScope
-    ) return Promise.resolve();
+  const requestCloudReconciliation = (): Promise<void> => {
+    const profile = profileRef.current;
+    if (!profile.account || !stateRef.current || reviewRef.current) return Promise.resolve();
+    const { scope: requestedScope, account: { uid: userId } } = profile;
     if (!navigator.onLine) {
       setSyncStatus("offline");
       rolloverLocalState(false);
       return Promise.resolve();
     }
 
-    const generation = authGenerationRef.current;
     const existing = activeCloudReconciliationRef.current;
-    if (
-      existing?.generation === generation &&
-      existing.userId === requestedUser.uid
-    ) return existing.promise;
+    if (existing?.profile === profile) return existing.promise;
 
     lockInteractions();
     setSyncStatus("syncing");
-    const userId = requestedUser.uid;
-    const profile = captureActiveProfile();
     const operation = (async () => {
       try {
+        await localSave.current;
+        if (!isActiveProfile(profile) || reviewRef.current) return;
         const cloud = await withCloudTimeout(loadCloudModule());
         if (!isActiveProfile(profile)) return;
         const previousClaim = pendingGuestAdoptionRef.current?.claimToken;
         pendingGuestAdoptionRef.current = { scope: requestedScope, claimToken: previousClaim ?? null };
         const guestCandidate = await readPendingGuestAdoption(requestedScope);
-        if (
-          !mountedRef.current
-          || generation !== authGenerationRef.current
-          || accountRef.current?.uid !== userId
-          || storageScopeRef.current !== requestedScope
-        ) return;
+        if (!isActiveProfile(profile)) return;
         // Another tab may have finished setup while this tab was offline.
         // Its scoped profile must be reopened before comparing revisions.
         if (previousClaim && previousClaim !== guestCandidate?.claimToken) {
-          requireCloudReview("setup");
+          requireReview("setup");
           return;
         }
         pendingGuestAdoptionRef.current = guestCandidate
@@ -888,59 +408,39 @@ export function App() {
           // A rejected queued write must not prevent reading the authoritative
           // server copy. Reconciliation below decides which state survives.
         }
+        if (!isActiveProfile(profile) || reviewRef.current) return;
         const loaded = await withCloudTimeout(cloud.loadCloudState(userId));
-        if (
-          !mountedRef.current ||
-          generation !== authGenerationRef.current ||
-          accountRef.current?.uid !== userId ||
-          storageScopeRef.current !== requestedScope
-        ) return;
+        if (!isActiveProfile(profile)) return;
 
         const local = stateRef.current;
         if (!local) return;
-        // A pending guest adoption may become this account's local state only
-        // when the server has no document. Any existing remote copy wins,
-        // regardless of the guest-derived local revision.
-        const decision = guestCandidate && loaded
-          ? "remote"
-          : loaded
-            ? decideReconciliation(local, loaded.state)
-            : "local";
-        const conflictChoice =
-          decision === "conflict" && !window.confirm(
+        const policy: ReconciliationPolicy = {
+          preferExistingRemote: Boolean(guestCandidate),
+          chooseConflict: () => window.confirm(
             "This device and cloud both have different progress. Press OK to keep this device, or Cancel to restore the cloud copy.",
-          )
-            ? "remote"
-            : "local";
-        const resolved = resolveLoadedCloudState(
-          local,
-          loaded,
-          new Date(),
-          conflictChoice,
-          Boolean(guestCandidate && loaded),
-        );
+          ) ? "local" : "remote",
+          now: () => new Date(),
+        };
+        const resolved = resolveLoadedCloudState(local, loaded, policy);
 
         stateRef.current = resolved.state;
         setState(resolved.state);
         let savedLocally = false;
         try {
-          await replaceReadingState(requestedScope, resolved.state);
+          await replaceReadingState(requestedScope, resolved.state, local, guestCandidate?.claimToken);
           savedLocally = true;
-          if (
-            generation === authGenerationRef.current
-            && storageScopeRef.current === requestedScope
-          ) setStorageError("");
-        } catch {
-          if (
-            generation === authGenerationRef.current
-            && storageScopeRef.current === requestedScope
-          ) {
+          if (isActiveProfile(profile)) setStorageError("");
+        } catch (error) {
+          if (error instanceof DeviceConflictError) throw error;
+          if (isActiveProfile(profile)) {
             setStorageError("Cloud progress opened, but this device could not save its local copy. Export a backup before closing.");
           }
         }
         if (!isActiveProfile(profile)) return;
-        if (guestCandidate && loaded
-          && !await finishGuestAdoption(profile, requestedScope, guestCandidate, savedLocally)) return;
+        if (guestCandidate && loaded) {
+          const finished = await finishGuestAdoption(profile, requestedScope, guestCandidate, savedLocally);
+          if (!finished || !isActiveProfile(profile)) return;
+        }
 
         cloudDataErrorRef.current = false;
         if (guestCandidate && !loaded) {
@@ -953,7 +453,8 @@ export function App() {
             cloud.createCloudStateIfAbsent(userId, resolved.state),
           );
           if (created) {
-            if (await finishGuestAdoption(profile, requestedScope, guestCandidate, savedLocally)) {
+            const finished = await finishGuestAdoption(profile, requestedScope, guestCandidate, savedLocally);
+            if (finished && isActiveProfile(profile)) {
               setSyncStatus("saved");
             }
             return;
@@ -962,115 +463,109 @@ export function App() {
           // Another device created the account between our read and create.
           // Re-read it and make that remote copy authoritative before the
           // guest-adoption marker can be removed.
+          if (!isActiveProfile(profile)) return;
           const appeared = await withCloudTimeout(cloud.loadCloudState(userId));
           if (!appeared) throw new Error("Cloud profile changed during creation");
-          if (
-            !mountedRef.current
-            || generation !== authGenerationRef.current
-            || accountRef.current?.uid !== userId
-            || storageScopeRef.current !== requestedScope
-          ) return;
+          if (!isActiveProfile(profile)) return;
 
-          const remoteResolved = resolveLoadedCloudState(
-            resolved.state,
-            appeared,
-            new Date(),
-            "remote",
-            true,
-          );
+          const remoteResolved = resolveLoadedCloudState(resolved.state, appeared, policy);
           stateRef.current = remoteResolved.state;
           setState(remoteResolved.state);
-          const stored = await replaceReadingState(requestedScope, remoteResolved.state)
-            .then(() => true, () => false);
-          if (!await finishGuestAdoption(profile, requestedScope, guestCandidate, stored)) return;
+          const stored = await replaceReadingState(
+            requestedScope, remoteResolved.state, resolved.state, guestCandidate.claimToken,
+          ).then(() => true, () => false);
+          const finished = await finishGuestAdoption(profile, requestedScope, guestCandidate, stored);
+          if (!finished || !isActiveProfile(profile)) return;
           if (remoteResolved.upload) submitCloudSave(remoteResolved.state);
           else setSyncStatus("saved");
           return;
         }
-        if (resolved.upload) submitCloudSave(resolved.state);
+        if (!savedLocally && resolved.upload) setSyncStatus("offline");
+        else if (resolved.upload) submitCloudSave(resolved.state);
         else setSyncStatus("saved");
       } catch (error) {
-        if (
-          !mountedRef.current ||
-          generation !== authGenerationRef.current ||
-          accountRef.current?.uid !== userId ||
-          storageScopeRef.current !== requestedScope
-        ) return;
-        if (isCloudDataError(error)) {
+        if (!isActiveProfile(profile)) return;
+        if (error instanceof DeviceConflictError) {
+          requireReview("device");
+        } else if (isCloudDataError(error)) {
           cloudDataErrorRef.current = true;
           setSyncStatus("error");
           setMessage("The cloud copy could not be read safely. This device copy was kept and was not uploaded.");
           rolloverLocalState(false);
         } else if (isCloudPermissionError(error)) {
-          const guestGeneration = ++authGenerationRef.current;
-          cloudWriteRef.current += 1;
-          localWriteRef.current += 1;
+          const fallback = guestProfile();
           setSyncStatus("denied");
           setMessage("Cloud access was denied. Your device copy was not uploaded.");
-          void activateGuestProfile(guestGeneration);
+          void activateProfile(fallback);
           const cloud = await withCloudTimeout(loadCloudModule()).catch(() => undefined);
-          void cloud?.signOutOfCloud().catch(() => undefined);
+          if (isActiveProfile(fallback)) void cloud?.signOutOfCloud().catch(() => undefined);
         } else {
-          setSyncStatus("offline");
+          setSyncStatus("offline", error);
           rolloverLocalState(false);
         }
       } finally {
-        const active = activeCloudReconciliationRef.current;
-        if (
-          active?.generation === generation &&
-          active.userId === userId
-        ) {
+        if (activeCloudReconciliationRef.current?.profile === profile) {
           activeCloudReconciliationRef.current = undefined;
         }
         unlockInteractions();
       }
     })();
-    activeCloudReconciliationRef.current = {
-      generation,
-      promise: operation,
-      userId,
-    };
+    activeCloudReconciliationRef.current = { profile, promise: operation };
     return operation;
   };
 
-  const beginProfileTransition = () => {
+  const activateProfile = async (
+    profile: ActiveProfile,
+    choice: Promise<SignInChoice | null> | null = null,
+    intent?: string,
+  ): Promise<void> => {
+    if (!mountedRef.current) return;
     // Every transition owns a lock. The separate bootstrap lock is released
     // exactly once, so a stale initial auth event cannot unlock a newer one.
     lockInteractions();
+    profileRef.current = profile;
+    cloudDataErrorRef.current = false;
+    pendingGuestAdoptionRef.current = profile.account
+      ? { scope: profile.scope, claimToken: null } : undefined;
+    resetDiagnostics();
+    setAccount(profile.account);
+    setSyncStatus(profile.account ? "syncing" : "local");
     stateRef.current = undefined;
+    localSave.current = undefined;
     setState(undefined);
     setIncludeGuest(false);
     setWelcome(false);
     setSetupPending(false);
     setProfileOpenError("");
-  };
-
-  const finishProfileTransition = () => {
-    unlockInteractions();
-    finishInitialAuthCheck();
-  };
-
-  const activateGuestProfile = async (generation: number): Promise<void> => {
-    if (!mountedRef.current || generation !== authGenerationRef.current) return;
-    beginProfileTransition();
-    accountRef.current = null;
-    cloudDataErrorRef.current = false;
-    pendingGuestAdoptionRef.current = undefined;
-    storageScopeRef.current = GUEST_READING_STATE_SCOPE;
-    setAccount(null);
-    setSyncStatus("local");
+    setRecovery(undefined);
+    setCopies([]);
     try {
-      let stored: ReadingState | undefined;
-      try {
-        stored = await loadReadingState(GUEST_READING_STATE_SCOPE);
-      } catch {
-        if (generation === authGenerationRef.current) {
-          setProfileOpenError("Saved guest progress on this device could not be opened. Nothing has been replaced. Retry opening it before making changes.");
+      if (profile.account) {
+        setMessage("");
+        const result = await openAccountProfile(profile, {
+          choice,
+          intent,
+          mayClaimLegacy: !isQaPreview && profile.account.email?.toLowerCase() === LEGACY_OWNER_EMAIL,
+          isActive: () => isActiveProfile(profile),
+        });
+        if (!isActiveProfile(profile) || result.kind === "superseded") return;
+        if (result.kind === "waiting-for-popup") {
+          setProfileOpenError("Account setup is still pending. Finish signing in and retry to open your plan.");
+          return;
         }
+        pendingGuestAdoptionRef.current = result.kind === "provisional"
+          ? { scope: profile.scope, claimToken: result.claimToken }
+          : undefined;
+        setSetupPending(result.kind === "provisional");
+        if (intent) clearExplicitSignInIntent(intent);
+        stateRef.current = result.state;
+        setState(result.state);
+        await requestCloudReconciliation();
         return;
       }
-      if (!mountedRef.current || generation !== authGenerationRef.current) return;
 
+      const stored = await loadReadingState(profile.scope);
+      if (!isActiveProfile(profile)) return;
       const base = stored ?? createInitialState(new Date());
       const current = rolloverIfNeeded(base, new Date());
       const firstVisit = !stored && !isQaPreview;
@@ -1080,111 +575,32 @@ export function App() {
       setState(current);
       if (!firstVisit && current !== stored) {
         try {
-          await replaceReadingState(GUEST_READING_STATE_SCOPE, current);
-          if (mountedRef.current && generation === authGenerationRef.current) {
-            setStorageError("");
-          }
-        } catch {
-          if (mountedRef.current && generation === authGenerationRef.current) {
-            setStorageError("This device could not save guest progress. Sign in or export a backup before closing.");
-          }
+          await replaceReadingState(profile.scope, current, stored);
+          if (isActiveProfile(profile)) setStorageError("");
+        } catch (error) {
+          if (!isActiveProfile(profile)) return;
+          if (error instanceof DeviceConflictError) return requireReview("device");
+          setStorageError("This device could not save guest progress. Sign in or export a backup before closing.");
         }
       }
+    } catch (error) {
+      if (!isActiveProfile(profile)) return;
+      if (error instanceof DeviceRecoveryRequired) {
+        if (intent) clearExplicitSignInIntent(intent);
+        return setRecovery(error);
+      }
+      setProfileOpenError(profile.account
+        ? "Saved progress for this account could not be opened. Nothing has been replaced or uploaded. Retry opening it before making changes."
+        : "Saved guest progress on this device could not be opened. Nothing has been replaced. Retry opening it before making changes.");
     } finally {
-      finishProfileTransition();
+      unlockInteractions();
+      finishInitialAuthCheck();
     }
   };
 
-  const activateUserProfile = async (
-    user: User,
-    choice: Promise<SignInChoice | null> | null,
-    generation: number,
-    explicitSignInIntentToken?: string,
-  ): Promise<void> => {
-    if (!mountedRef.current || generation !== authGenerationRef.current) return;
-    beginProfileTransition();
-    const scope = userReadingStateScope(user.uid);
-    storageScopeRef.current = scope;
-    accountRef.current = user;
-    cloudDataErrorRef.current = false;
-    pendingGuestAdoptionRef.current = { scope, claimToken: null };
-    setAccount(user);
-    setSyncStatus("syncing");
-    setMessage("");
-    try {
-      let current: ReadingState | undefined;
-      let guestCandidate: PendingGuestAdoption | undefined;
-      try {
-        const selected = await choice;
-        // Give the tab with the popup time to stage its chosen plan first.
-        if (!choice && explicitSignInIntentToken) {
-          for (let i = 0; i < 20 && readExplicitSignInIntent()?.token === explicitSignInIntentToken; i++) {
-            await new Promise((resolve) => window.setTimeout(resolve, 100));
-          }
-        }
-        if (generation !== authGenerationRef.current) return;
-        current = await loadReadingState(scope);
-        if (
-          !isQaPreview
-          && !current
-          && user.email?.toLowerCase() === LEGACY_OWNER_EMAIL
-        ) {
-          const legacy = await readLegacyReadingState();
-          if (legacy) {
-            current = await claimLegacyReadingState(scope, legacy.claimToken);
-          }
-        }
-        guestCandidate = await readPendingGuestAdoption(scope);
-        if (!current && !guestCandidate) {
-          if (generation !== authGenerationRef.current) return;
-          // A second tab cannot seed a blank document ahead of the popup.
-          if ((choice || explicitSignInIntentToken) && selected?.uid !== user.uid) {
-            setProfileOpenError("Account setup is still pending. Finish signing in and retry to open your plan.");
-            return;
-          }
-          // Firebase can restore a session after this device's profile was
-          // cleared. A missing local record never proves the account is new.
-          guestCandidate = await stagePendingGuestAdoption(
-            scope, selected?.initial ?? createInitialState(new Date()),
-          );
-        }
-        current ??= guestCandidate?.state;
-        if (!current) throw new Error("Missing account profile");
-      } catch {
-        if (generation === authGenerationRef.current) {
-          setProfileOpenError("Saved progress for this account could not be opened. Nothing has been replaced or uploaded. Retry opening it before making changes.");
-        }
-        return;
-      }
-      if (
-        !mountedRef.current
-        || generation !== authGenerationRef.current
-        || accountRef.current?.uid !== user.uid
-        || storageScopeRef.current !== scope
-      ) return;
-
-      pendingGuestAdoptionRef.current = guestCandidate
-        ? { scope, claimToken: guestCandidate.claimToken }
-        : undefined;
-      setSetupPending(Boolean(guestCandidate));
-      if (explicitSignInIntentToken) clearExplicitSignInIntent(explicitSignInIntentToken);
-
-      // The setup record already persists the candidate. Only reconciliation
-      // can promote it to account state after the server has been checked.
-      stateRef.current = current;
-      setState(current);
-      await requestCloudReconciliation(user);
-    } finally {
-      finishProfileTransition();
-    }
-  };
-
-  const handleCloudAccount = (cloud: CloudModule, user: User | null) => {
-    const generation = ++authGenerationRef.current;
-    cloudWriteRef.current += 1;
-    localWriteRef.current += 1;
-    if (cloudReviewRef.current) {
-      cloudReviewRef.current = false;
+  const handleCloudAccount = (cloud: CloudModule, user: CloudAccount | null) => {
+    if (reviewRef.current) {
+      reviewRef.current = false;
       unlockInteractions();
     }
     setReloadRequired(undefined);
@@ -1193,7 +609,7 @@ export function App() {
 
     if (!user) {
       signInChoiceRef.current = null;
-      void activateGuestProfile(generation);
+      void activateProfile(guestProfile());
       return;
     }
     if (!isVerifiedGoogleAccount(user)) {
@@ -1202,7 +618,7 @@ export function App() {
       if (explicitIntent) clearExplicitSignInIntent(explicitIntent.token);
       setSyncStatus("denied");
       setMessage("Cloud protection requires a verified Google account.");
-      void activateGuestProfile(generation);
+      void activateProfile(guestProfile());
       void cloud.signOutOfCloud().catch(() => undefined);
       return;
     }
@@ -1210,12 +626,7 @@ export function App() {
     const explicitIntent = readExplicitSignInIntent();
     const choice = signInChoiceRef.current;
     signInChoiceRef.current = null;
-    void activateUserProfile(
-      user,
-      choice,
-      generation,
-      explicitIntent?.token,
-    );
+    void activateProfile(accountProfile(user), choice, explicitIntent?.token);
   };
 
   const installCloudAccountObserver = (cloud: CloudModule) => {
@@ -1234,7 +645,7 @@ export function App() {
       try {
         cloud = await withCloudTimeout(loadCloudModule());
       } catch {
-        if (!cancelled) await activateGuestProfile(authGenerationRef.current);
+        if (!cancelled) await activateProfile(guestProfile());
         return;
       }
       if (cancelled) return;
@@ -1245,9 +656,7 @@ export function App() {
       cancelled = true;
       mountedRef.current = false;
       authObserverReadyRef.current = false;
-      authGenerationRef.current += 1;
-      cloudWriteRef.current += 1;
-      localWriteRef.current += 1;
+      profileRef.current = guestProfile();
       authObserverUnsubscribeRef.current?.();
       authObserverUnsubscribeRef.current = undefined;
     };
@@ -1258,9 +667,9 @@ export function App() {
       if (reconcilingRef.current) return;
       const current = stateRef.current;
       if (!current || rolloverIfNeeded(current, new Date()) === current) return;
-      const user = accountRef.current;
+      const user = profileRef.current.account;
       if (user && navigator.onLine) {
-        void requestCloudReconciliation(user);
+        void requestCloudReconciliation();
       } else {
         rolloverLocalState();
       }
@@ -1268,12 +677,12 @@ export function App() {
     const interval = window.setInterval(refreshReadingDate, 60_000);
     const stopRefreshEvents = watchForCloudRefreshEvents({
       documentTarget: document,
-      refreshCloud: () => void requestCloudReconciliation(accountRef.current),
+      refreshCloud: () => void requestCloudReconciliation(),
       refreshLocal: refreshReadingDate,
       shouldRefreshCloud: () => Boolean(
         !reconcilingRef.current &&
-        !cloudReviewRef.current &&
-        accountRef.current &&
+        !reviewRef.current &&
+        profileRef.current.account &&
         navigator.onLine,
       ),
       windowTarget: window,
@@ -1286,42 +695,20 @@ export function App() {
 
   useEffect(() => {
     const onOffline = () => {
-      if (accountRef.current) setSyncStatus("offline");
+      if (profileRef.current.account) setSyncStatus("offline");
     };
-    const onOnline = () => {
-      const user = accountRef.current;
+    const onOnline = async () => {
+      const profile = profileRef.current;
+      const active = activeCloudReconciliationRef.current;
       if (
-        !user ||
-        cloudReviewRef.current ||
-        (reconcilingRef.current && !activeCloudReconciliationRef.current)
+        !profile.account || reviewRef.current || !navigator.onLine ||
+        (reconcilingRef.current && active?.profile !== profile)
       ) return;
-      const generation = authGenerationRef.current;
       setSyncStatus("syncing");
-      void (async () => {
-        if (
-          !mountedRef.current ||
-          !navigator.onLine ||
-          generation !== authGenerationRef.current ||
-          accountRef.current?.uid !== user.uid
-        ) return;
-
-        const active = activeCloudReconciliationRef.current;
-        if (
-          active?.generation === generation &&
-          active.userId === user.uid
-        ) {
-          await active.promise;
-        }
-        if (
-          mountedRef.current &&
-          !reconcilingRef.current &&
-          navigator.onLine &&
-          generation === authGenerationRef.current &&
-          accountRef.current?.uid === user.uid
-        ) {
-          await requestCloudReconciliation(user);
-        }
-      })();
+      if (active?.profile === profile) await active.promise;
+      if (isActiveProfile(profile) && !reconcilingRef.current && navigator.onLine) {
+        await requestCloudReconciliation();
+      }
     };
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
@@ -1331,13 +718,7 @@ export function App() {
     };
   }, []);
 
-  const clearContinuation = () => {
-    setExpandedListId(null);
-    setRevealedAdditionalCounts({});
-    setShowEarlierAdditional(false);
-  };
-
-  useEffect(clearContinuation, [account?.uid, state?.activeSession.readingDate]);
+  useEffect(continuation.clear, [account?.uid, state?.activeSession.readingDate]);
 
   useLayoutEffect(() => {
     if (focusHeading.current) {
@@ -1345,6 +726,123 @@ export function App() {
       focusHeading.current = false;
     }
   }, [view]);
+
+  // Read saved alternatives only in the active profile's Settings. A late
+  // result must never become visible after sign-out or an account switch.
+  const showCopies = view === "settings" && Boolean(state) && !setupPending;
+  useEffect(() => {
+    if (!showCopies) return;
+    const profile = profileRef.current;
+    let cancelled = false;
+    void readRecoveredCopies(profile.scope).then((saved) => {
+      if (!cancelled && isActiveProfile(profile)) setCopies(saved);
+    }).catch(() => {
+      if (!cancelled && isActiveProfile(profile)) setMessage("Recovered copies couldn’t be opened. Try Settings again.");
+    });
+    return () => { cancelled = true; };
+  }, [showCopies, account?.uid]);
+
+  const downloadBackup = (backupState: ReadingState, suffix = "") => {
+    const blob = new Blob([serializeBackup(backupState)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `next-ten-backup-${backupState.activeSession.readingDate}${suffix}.json`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  };
+
+  const signOut = async () => {
+    if (authActionRef.current || reconcilingRef.current) return;
+    const profile = profileRef.current;
+    authActionRef.current = "sign-out";
+    lockInteractions();
+    try {
+      const cloud = await withCloudTimeout(loadCloudModule());
+      if (!isActiveProfile(profile)) return;
+      await cloud.signOutOfCloud();
+      if (!authObserverReadyRef.current && isActiveProfile(profile)) {
+        await activateProfile(guestProfile());
+      }
+      if (mountedRef.current && !profileRef.current.account) {
+        setConfirmation("Signed out. Your guest profile is ready.");
+      }
+    } catch {
+      if (isActiveProfile(profile)) setMessage("Sign-out did not finish. Try again when you are online.");
+    } finally {
+      authActionRef.current = undefined;
+      unlockInteractions();
+    }
+  };
+
+  const downloadRecoveredCopy = (copy: ReadingState, suffix: string) => {
+    try {
+      downloadBackup(copy, suffix);
+    } catch {
+      setMessage("The copy couldn’t be downloaded. Try again.");
+    }
+  };
+
+  const removeCopy = async (token: string, number: number) => {
+    if (reconcilingRef.current || !window.confirm(`Delete recovered copy ${number} from this device?`)) return;
+    const profile = profileRef.current;
+    try {
+      await deleteRecoveredCopy(profile.scope, token);
+      if (isActiveProfile(profile)) setCopies(current => current.filter(copy => copy.token !== token));
+    } catch {
+      if (isActiveProfile(profile)) setMessage("This recovered copy couldn’t be deleted. Try again.");
+    }
+  };
+
+  const navigate = (destination: View) => {
+    if (view !== destination) {
+      setIncludeGuest(false);
+      focusHeading.current = true;
+      setView(destination);
+      if (notice?.kind !== "message") setNotice(null);
+    }
+    window.scrollTo(0, 0);
+  };
+
+  if (reloadRequired === "device") {
+    return (
+      <main className="loading">
+        <section className="setting-card" role="alert">
+          <h1>Progress changed in another tab</h1>
+          <p>Reload the saved reading on this device, then try your change again.</p>
+          <button type="button" onClick={() => window.location.reload()}>Reload</button>
+        </section>
+      </main>
+    );
+  }
+
+  if (recovery) {
+    const profile = profileRef.current;
+    const choose = async (index: number) => {
+      if (reconcilingRef.current || !isActiveProfile(profile)) return;
+      lockInteractions();
+      setMessage("");
+      try {
+        await recovery.choose(index);
+        if (!isActiveProfile(profile)) return;
+        // Resume through normal activation, including rollover and the
+        // signed-in cloud comparison. The chooser never uploads directly.
+        await activateProfile(profile);
+        if (isActiveProfile(profile)) navigate("today");
+      } catch (error) {
+        if (!isActiveProfile(profile)) return;
+        if (error instanceof DeviceConflictError) return requireReview("device");
+        setMessage("Couldn’t save your choice. Download the copies or try again.");
+      } finally {
+        unlockInteractions();
+      }
+    };
+    return <RecoveryView copies={recovery.copies} choose={choose} busy={reconciling}
+      account={account ? account.email ?? "your account" : null} signOut={signOut}
+      download={downloadRecoveredCopy} error={notice?.kind === "message" ? notice.text : ""} />;
+  }
 
   if (!state) {
     return (
@@ -1362,19 +860,7 @@ export function App() {
     );
   }
 
-  const navigate = (destination: View) => {
-    if (view !== destination) {
-      setIncludeGuest(false);
-      focusHeading.current = true;
-      setView(destination);
-      if (notice?.kind !== "message") setNotice(null);
-    }
-    window.scrollTo(0, 0);
-  };
-
   const goal = dailyGoal(state.activeSession);
-  const todayCompleted = plannedCompletedCount(state.activeSession);
-  const todayAdditional = extraCount(state.activeSession);
   const syncLabel = isQaPreview ? "QA preview"
     : reloadRequired === "setup" ? "Backup setup paused"
     : reloadRequired ? "Cloud version needs review"
@@ -1390,7 +876,7 @@ export function App() {
     const rolled = rolloverIfNeeded(current, new Date());
     if (rolled !== current) {
       persistState(rolled);
-      setExpandedListId(null);
+      continuation.close();
       setReadingNotice("A new reading day has begun. Your tap was not applied; please try again.");
       return;
     }
@@ -1398,53 +884,19 @@ export function App() {
     return current;
   };
 
-  const revealContinuation = (listId: ListId) => {
-    if (expandedListId === listId) {
-      setExpandedListId(null);
-      setShowEarlierAdditional(false);
-      return;
-    }
-    const completedAdditional = extraCount(state.activeSession, listId);
-    setRevealedAdditionalCounts((current) => ({
-      ...current,
-      [listId]: Math.max(
-        current[listId] ?? 0,
-        initialAdditionalRevealCount(completedAdditional),
-      ),
-    }));
-    setShowEarlierAdditional(false);
-    setExpandedListId(listId);
-  };
-
   const updateToday = (listId: ListId, completed: boolean, offset: number) => {
     const current = prepareTodayMutation();
     if (!current) return;
     try {
-      if (!completed && extraCount(current.activeSession, listId)) {
-        throw new Error("Undo additional chapters first.");
-      }
-      const next = offset === 0
-        ? setCompletion(current, listId, completed)
-        : completed
-          ? completeNextAdditionalChapter(current, listId, offset)
-          : undoLastAdditionalChapter(current, listId, offset + 1);
+      const next = setPlannedCompletion(current, listId, offset, completed);
       persistState(next);
-      if (!completed && next !== current && expandedListId === listId) {
-        setExpandedListId(null);
-        setShowEarlierAdditional(false);
+      if (!completed && next !== current && continuation.expandedListId === listId) {
+        continuation.close();
       }
     } catch (error) {
       const additional = extraCount(current.activeSession, listId);
       if (!completed && additional > 0) {
-        setRevealedAdditionalCounts((revealed) => ({
-          ...revealed,
-          [listId]: Math.max(
-            revealed[listId] ?? 0,
-            initialAdditionalRevealCount(additional),
-          ),
-        }));
-        setShowEarlierAdditional(false);
-        setExpandedListId(listId);
+        continuation.open(listId, additional);
         setReadingNotice(`Undo ${additional} additional ${additional === 1 ? "chapter" : "chapters"} before marking the core chapter unread.`);
       } else {
         setReadingNotice(error instanceof Error ? error.message : "That reading could not be changed.");
@@ -1478,18 +930,6 @@ export function App() {
     }
   };
 
-  const downloadBackup = (backupState: ReadingState, suffix = "") => {
-    const blob = new Blob([serializeBackup(backupState)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `next-ten-backup-${backupState.activeSession.readingDate}${suffix}.json`;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
-  };
-
   const exportBackup = () => {
     try {
       downloadBackup(stateRef.current ?? state);
@@ -1504,14 +944,14 @@ export function App() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    const profile = captureActiveProfile();
+    const profile = profileRef.current;
     lockInteractions();
     try {
       // Safari can focus the window before dispatching the file change event.
       // Keep our lock while the in-flight refresh selects the latest safety copy.
       const refresh = activeCloudReconciliationRef.current;
-      if (refresh?.generation === profile.generation) await refresh.promise;
-      if (!isActiveProfile(profile) || cloudReviewRef.current) return;
+      if (refresh?.profile === profile) await refresh.promise;
+      if (!isActiveProfile(profile) || reviewRef.current) return;
       if (interactionLockCountRef.current !== 1) {
         setMessage("Wait for the current change to finish, then choose your backup again.");
         return;
@@ -1520,27 +960,28 @@ export function App() {
         throw new Error("That backup is too large to import.");
       }
       const backup = parseBackupJson(await file.text(), new Date());
-      if (!isActiveProfile(profile) || cloudReviewRef.current) return;
+      if (!isActiveProfile(profile) || reviewRef.current) return;
       const confirmed = await new Promise<boolean>((decide) => {
         setPreview({ profile, fileName: file.name, backup, decide });
       });
       setPreview(null);
-      if (!confirmed || !isActiveProfile(profile) || cloudReviewRef.current) return;
+      if (!confirmed || !isActiveProfile(profile) || reviewRef.current) return;
       const importedState = rolloverIfNeeded(backup, new Date());
       const current = stateRef.current;
       if (!current) return;
       downloadBackup(current, "-before-import");
       const imported = rebaseReadingState(importedState, current.revision);
       try {
-        await commitReadingReplacement(profile.scope, imported);
-      } catch {
+        await commitReadingReplacement(profile.scope, imported, current);
+      } catch (error) {
+        if (error instanceof DeviceConflictError && isActiveProfile(profile)) return requireReview("device");
         throw new Error("The backup could not be saved on this device. Your current reading was left unchanged.");
       }
       if (!isActiveProfile(profile)) return;
       stateRef.current = imported;
       setState(imported);
       setIncludeGuest(false);
-      clearContinuation();
+      continuation.clear();
       setStorageError("");
       submitCloudSave(imported);
       setConfirmation("Backup restored.");
@@ -1558,24 +999,25 @@ export function App() {
   const reset = async () => {
     if (reconcilingRef.current) return;
     if (!window.confirm("Reset all reading progress and return to Day 1?")) return;
-    const profile = captureActiveProfile();
+    const profile = profileRef.current;
     const current = stateRef.current;
     if (!current) return;
     lockInteractions();
     try {
       downloadBackup(current, "-before-reset");
       const fresh = resetReadingState(current, new Date());
-      await commitReadingReplacement(profile.scope, fresh);
+      await commitReadingReplacement(profile.scope, fresh, current);
       if (!isActiveProfile(profile)) return;
       stateRef.current = fresh;
       setState(fresh);
       setIncludeGuest(false);
-      clearContinuation();
+      continuation.clear();
       setStorageError("");
       submitCloudSave(fresh);
       setConfirmation("Progress reset to Day 1. A safety backup was downloaded.");
-    } catch {
+    } catch (error) {
       if (isActiveProfile(profile)) {
+        if (error instanceof DeviceConflictError) return requireReview("device");
         setMessage("Progress could not be reset. Your current reading was left unchanged.");
       }
     } finally {
@@ -1586,7 +1028,7 @@ export function App() {
   const signIn = async (selectedGoal: number, transferGuest = false) => {
     if (isQaPreview) return;
     if (authActionRef.current || reconcilingRef.current) return;
-    const profile = captureActiveProfile();
+    const profile = profileRef.current;
     const guest = transferGuest && profile.scope === GUEST_READING_STATE_SCOPE ? stateRef.current : undefined;
     setIncludeGuest(false);
     authActionRef.current = "sign-in";
@@ -1606,59 +1048,33 @@ export function App() {
       signInChoiceRef.current = choice;
       const user = await popup;
       if (!isVerifiedGoogleAccount(user)) {
+        if (!isActiveProfile(profile)) return;
         signInChoiceRef.current = null;
         if (explicitIntentToken) {
           clearExplicitSignInIntent(explicitIntentToken);
         }
         await cloud.signOutOfCloud();
+        if (!isActiveProfile(profile)) return;
         setSyncStatus("denied");
         setMessage("Cloud protection requires a verified Google account.");
         return;
       }
       // Normally the auth observer performs the profile switch. This fallback
       // recovers if the cloud module could not load during initial startup.
-      if (!authObserverReadyRef.current) {
+      if (!authObserverReadyRef.current && isActiveProfile(profile)) {
         signInChoiceRef.current = null;
-        const generation = ++authGenerationRef.current;
-        cloudWriteRef.current += 1;
-        localWriteRef.current += 1;
-        await activateUserProfile(
-          user,
-          choice,
-          generation,
-          explicitIntentToken,
-        );
+        await activateProfile(accountProfile(user), choice, explicitIntentToken);
+        if (!mountedRef.current) return;
         installCloudAccountObserver(cloud);
       }
     } catch (error) {
       signInChoiceRef.current = null;
-      if (explicitIntentToken && !accountRef.current) {
+      if (explicitIntentToken && !profileRef.current.account) {
         clearExplicitSignInIntent(explicitIntentToken);
       }
+      if (!isActiveProfile(profile)) return;
       setSyncStatus("local");
       setMessage(error instanceof Error ? error.message : "Google sign-in did not finish.");
-    } finally {
-      authActionRef.current = undefined;
-      unlockInteractions();
-    }
-  };
-
-  const signOut = async () => {
-    if (authActionRef.current || reconcilingRef.current) return;
-    authActionRef.current = "sign-out";
-    lockInteractions();
-    try {
-      const cloud = await withCloudTimeout(loadCloudModule());
-      await cloud.signOutOfCloud();
-      if (!authObserverReadyRef.current) {
-        const generation = ++authGenerationRef.current;
-        cloudWriteRef.current += 1;
-        localWriteRef.current += 1;
-        await activateGuestProfile(generation);
-      }
-      setConfirmation("Signed out. Your guest profile is ready.");
-    } catch {
-      setMessage("Sign-out did not finish. Try again when you are online.");
     } finally {
       authActionRef.current = undefined;
       unlockInteractions();
@@ -1685,8 +1101,8 @@ export function App() {
   }
 
   const startGuest = async (selectedGoal: number) => {
-    if (reconcilingRef.current || accountRef.current) return;
-    const profile = captureActiveProfile();
+    if (reconcilingRef.current || profileRef.current.account) return;
+    const profile = profileRef.current;
     lockInteractions();
     setMessage("");
     try {
@@ -1701,7 +1117,7 @@ export function App() {
         setState(initial);
         setWelcome(false);
       } else {
-        await activateGuestProfile(profile.generation);
+        await activateProfile(profile);
         if (!isActiveProfile(profile)) return;
         setConfirmation("Opened the plan already started on this device.");
       }
@@ -1766,105 +1182,19 @@ export function App() {
       <main>
         {storageError && <div className="storage-alert" role="alert">{storageError}</div>}
         {view === "today" && (
-          <section className="today-view">
-            <div className="frontispiece">
-              <div className="session-heading">
-                <div>
-                  <h2 tabIndex={-1}>Today</h2>
-                  <p>{formatDate(state.activeSession.readingDate)}</p>
-                  <a
-                    className="books-link"
-                    href="https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322"
-                    aria-label="Apple Books, open the ESV Reader’s Bible edition"
-                    referrerPolicy="no-referrer"
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 24 24">
-                      <path d="M12 7Q8 4 2 5v14q6-1 10 2 4-3 10-2V5q-6-1-10 2v14" />
-                    </svg>
-                    Apple Books
-                  </a>
-                </div>
-                <Engraving />
-              </div>
-              <div
-                className="reading-progress"
-                role="progressbar"
-                aria-label="Chapters completed today"
-                aria-valuemin={0}
-                aria-valuemax={goal}
-                aria-valuenow={todayCompleted}
-                aria-valuetext={`${todayCompleted} of ${goal} chapters read`}
-              >
-                <ReadingProgress goal={goal} completed={todayCompleted} />
-                <span><strong>{todayCompleted}</strong> of {goal}</span>
-              </div>
-            </div>
-            <div className="readings">
-              <SessionRows
-                session={state.activeSession}
-                interactive={!reconciling}
-                onChange={updateToday}
-                onContinue={revealContinuation}
-                expandedListId={expandedListId}
-                afterRow={(listId) => (
-                  expandedListId === listId
-                  && state.activeSession.completedCounts[listId] >= plannedCount(state.activeSession, listId)
-                ) ? (
-                  <AdditionalReadingPanel
-                    session={state.activeSession}
-                    listId={listId}
-                    revealedCount={revealedAdditionalCounts[listId] ?? 0}
-                    showEarlier={showEarlierAdditional}
-                    interactive={!reconciling}
-                    onToggleEarlier={() => setShowEarlierAdditional((visible) => !visible)}
-                    onShowNext={() => {
-                      setRevealedAdditionalCounts((current) => ({
-                        ...current,
-                        [listId]: Math.min(
-                          Math.max(
-                            current[listId] ?? 0,
-                            initialAdditionalRevealCount(extraCount(state.activeSession, listId)),
-                          ) + 3,
-                          MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - plannedCount(state.activeSession, listId),
-                        ),
-                      }));
-                      setShowEarlierAdditional(false);
-                    }}
-                    onCollapse={() => {
-                      setExpandedListId(null);
-                      setShowEarlierAdditional(false);
-                    }}
-                    onComplete={(expectedCompletedCount) => {
-                      completeAdditional(listId, expectedCompletedCount);
-                    }}
-                    onUndo={(expectedCompletedCount) => {
-                      undoAdditional(listId, expectedCompletedCount);
-                    }}
-                  />
-                ) : null}
-              />
-              {(todayCompleted === goal || todayAdditional > 0) && (
-                <div className="reading-summary" role="status" aria-live="polite">
-                  {todayCompleted === goal && <strong>{goal === 10 ? "Today's ten are complete." : "Today's reading is complete."}</strong>}
-                  {todayAdditional > 0 && (
-                    <span>{goal === 10 ? "Beyond the ten" : "Beyond the goal"} · {todayAdditional} {todayAdditional === 1 ? "chapter" : "chapters"}</span>
-                  )}
-                </div>
-              )}
-              <p className="quiet-note">Your next reading day starts at {formatHour(state.settings.rolloverHour)} Unread chapters stay in place.</p>
-            </div>
-          </section>
+          <TodayView
+            session={state.activeSession}
+            rolloverHour={state.settings.rolloverHour}
+            interactive={!reconciling}
+            continuation={continuation}
+            updateToday={updateToday}
+            completeAdditional={completeAdditional}
+            undoAdditional={undoAdditional}
+          />
         )}
 
         {view === "history" && (
-          <HistoryView key={account?.uid ?? "guest"} sessions={state.history} formatDate={formatDate}>
-            {(session) => (
-              <>
-                <SessionRows session={session} interactive={false} />
-                <HistoryAdditionalReading session={session} />
-              </>
-            )}
-          </HistoryView>
+          <HistoryView key={account?.uid ?? "guest"} sessions={state.history} />
         )}
 
         {view === "settings" && (
@@ -1914,14 +1244,14 @@ export function App() {
               )}
               <GoalPreference
                 key={account?.uid ?? "guest"}
-                started={todayCompleted + todayAdditional > 0}
+                started={totalCompletedCount(state.activeSession) > 0}
                 goal={state.settings.dailyGoal ?? DEFAULT_DAILY_GOAL}
                 activeGoal={goal}
                 disabled={reconciling}
                 onChange={(nextGoal) => {
                   const current = stateRef.current;
                   if (current && !reconcilingRef.current) {
-                    clearContinuation();
+                    continuation.clear();
                     persistState(setDailyGoal(rolloverIfNeeded(current, new Date()), nextGoal));
                   }
                 }}
@@ -1938,7 +1268,7 @@ export function App() {
                   disabled={reconciling}
                   onChange={(event) => {
                     const current = stateRef.current;
-                    if (current) {
+                    if (current && !reconcilingRef.current) {
                       const configured = setReadingSettings(current, {
                         ...current.settings,
                         rolloverHour: Number(event.target.value),
@@ -1976,8 +1306,12 @@ export function App() {
                     <input ref={importInputRef} hidden type="file" accept="application/json,.json" onChange={importBackup} />
                   </>}
                   <StoragePreference />
+                  <Diagnostics cloudEnabled={Boolean(account)} status={syncStatus}
+                    lastSync={lastSync} issue={issue} storageError={Boolean(storageError)} />
                 </div>
               </section>
+              <RecoveredCopies copies={copies} busy={reconciling}
+                download={downloadRecoveredCopy} remove={removeCopy} />
               <button className="danger-button" type="button" onClick={reset} disabled={reconciling}>Reset to Day 1</button>
             </div>
           </section>
@@ -2003,7 +1337,7 @@ export function App() {
             <span>{preview.backup.history.length} {preview.backup.history.length === 1 ? "day" : "days"} in History</span>
           </div>
           <p id="restore-impact">
-            {preview.profile.userId
+            {preview.profile.account
               ? "This replaces your reading progress and settings on this device and syncs them to your account."
               : "This replaces your guest reading progress and settings on this device."}
             {" "}A safety copy will download first.

@@ -7,7 +7,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  ...(process.env.CI ? { workers: 1 } : {}),
   reporter: process.env.CI ? [["github"], ["line"]] : "list",
   use: {
     baseURL: "http://127.0.0.1:4175",
@@ -17,6 +17,7 @@ export default defineConfig({
   },
   projects: [{ name: "qa-chromium", use: { ...devices["Pixel 7"] } }],
   webServer: {
+    gracefulShutdown: { signal: "SIGTERM", timeout: 3_000 },
     command: "npm run preview -- --outDir dist-qa --host 127.0.0.1 --port 4175 --strictPort",
     url: "http://127.0.0.1:4175",
     reuseExistingServer: false,

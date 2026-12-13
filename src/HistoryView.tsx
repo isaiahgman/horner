@@ -1,5 +1,9 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { dailyGoal, extraCount, plannedCompletedCount, type ReadingSession } from "./domain/state.js";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+
+import { LIST_IDS, READING_LIST_BY_ID, type ListId } from "./domain/lists.js";
+import { dailyGoal, extraCount, plannedCompletedCount, plannedCount, type ReadingSession } from "./domain/state.js";
+import { AdditionalChapterRow, SessionRows } from "./ReadingRows.js";
+import { formatDate } from "./reading-format.js";
 
 const HISTORY_BATCH = 30;
 const wideQuery = "(min-width: 600px)";
@@ -15,12 +19,77 @@ function readingProgress(session: ReadingSession, compact = false) {
   return { count, goal, label };
 }
 
-function Day({ session, date, initiallyOpen, select, children }: {
+function HistoryAdditionalReading({ session }: { readonly session: ReadingSession }) {
+  const [openLists, setOpenLists] = useState<ReadonlySet<ListId>>(() => new Set());
+  const listsWithAdditionalReading = LIST_IDS.filter(
+    (listId) => extraCount(session, listId) > 0,
+  );
+  if (listsWithAdditionalReading.length === 0) return null;
+
+  return (
+    <section className="history-additional" aria-label="Additional chapters">
+      <div className="history-additional-heading">
+        <strong>{dailyGoal(session) === 10 ? "Beyond the ten" : "Beyond the goal"}</strong>
+        <span>+{extraCount(session)}</span>
+      </div>
+      {listsWithAdditionalReading.map((listId) => {
+        const additional = extraCount(session, listId);
+        return (
+          <details
+            className="history-additional-group"
+            key={listId}
+            onToggle={(event) => {
+              const open = event.currentTarget.open;
+              setOpenLists((current) => {
+                const next = new Set(current);
+                if (open) next.add(listId);
+                else next.delete(listId);
+                return next;
+              });
+            }}
+          >
+            <summary>
+              <span>{READING_LIST_BY_ID[listId].name}</span>
+              <small>
+                +{additional} {additional === 1 ? "chapter" : "chapters"}
+                <span className="history-toggle" aria-hidden="true" />
+              </small>
+            </summary>
+            {openLists.has(listId) && (
+              <div className="additional-list is-history">
+                {Array.from({ length: additional }, (_, index) => index + plannedCount(session, listId)).map((offset) => (
+                  <AdditionalChapterRow
+                    key={offset}
+                    session={session}
+                    listId={listId}
+                    offset={offset}
+                    checked
+                    interactive={false}
+                  />
+                ))}
+              </div>
+            )}
+          </details>
+        );
+      })}
+    </section>
+  );
+}
+
+function HistoryChapters({ session }: { session: ReadingSession }) {
+  return (
+    <>
+      <SessionRows session={session} interactive={false} />
+      <HistoryAdditionalReading session={session} />
+    </>
+  );
+}
+
+function Day({ session, date, initiallyOpen, select }: {
   session: ReadingSession;
   date: string;
   initiallyOpen: boolean;
   select: () => void;
-  children: ReactNode;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   return (
@@ -32,15 +101,13 @@ function Day({ session, date, initiallyOpen, select, children }: {
         <span><strong>{date}</strong><small>{readingProgress(session).label}</small></span>
         <span className="history-toggle" aria-hidden="true" />
       </summary>
-      {open && children}
+      {open && <HistoryChapters session={session} />}
     </details>
   );
 }
 
-export function HistoryView({ sessions, formatDate, children }: {
+export function HistoryView({ sessions }: {
   sessions: readonly ReadingSession[];
-  formatDate: (dateKey: string, includeYear: boolean) => string;
-  children: (session: ReadingSession) => ReactNode;
 }) {
   const [limit, setLimit] = useState(HISTORY_BATCH);
   const days = useMemo(() => sessions.slice(-limit).reverse(), [sessions, limit]);
@@ -125,7 +192,7 @@ export function HistoryView({ sessions, formatDate, children }: {
           </div>
           <section id="history-detail" className="history-detail" aria-labelledby="selected-day">
             <h3 id="selected-day" aria-live="polite">{formatDate(selected.readingDate, true)}</h3>
-            <div className="history-chapters" key={selected.readingDate}>{children(selected)}</div>
+            <div className="history-chapters" key={selected.readingDate}><HistoryChapters session={selected} /></div>
           </section>
         </>
       ) : (
@@ -137,9 +204,7 @@ export function HistoryView({ sessions, formatDate, children }: {
               date={formatDate(day.readingDate, true)}
               initiallyOpen={day.readingDate === selection}
               select={() => setSelection(day.readingDate)}
-            >
-              {children(day)}
-            </Day>
+            />
           ))}
           {older}
         </div>

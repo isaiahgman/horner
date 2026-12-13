@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LIST_IDS } from "./domain/lists.js";
-import { DEFAULT_DAILY_GOAL, MAX_DAILY_GOAL } from "./domain/state.js";
+import { DEFAULT_DAILY_GOAL, isDailyGoal, MAX_DAILY_GOAL } from "./domain/state.js";
 import { Engraving } from "./Engraving.js";
 import { AppearanceSlider } from "./AppearanceSlider.js";
 import type { Appearance } from "./appearance.js";
@@ -49,7 +49,7 @@ export function PlanPicker(props: PlanPickerProps) {
   const [value, setValue] = useState(String(editing ? props.savedGoal : DEFAULT_DAILY_GOAL));
   const input = useRef<HTMLInputElement>(null);
   const goal = Number(value);
-  const valid = Number.isInteger(goal) && goal >= 1 && goal <= MAX_DAILY_GOAL;
+  const valid = isDailyGoal(goal);
   const canSubmit = valid && !busy && (!editing || goal !== props.savedGoal);
   const step = (by: number) => setValue(String(Math.max(1, Math.min(MAX_DAILY_GOAL, Math.round(goal) + by))));
 

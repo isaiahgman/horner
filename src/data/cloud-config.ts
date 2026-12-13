@@ -2,12 +2,16 @@ export class CloudDataError extends Error {
   override readonly name = "CloudDataError";
 }
 
-interface CloudAccountLike {
+export interface CloudAccount {
+  readonly uid: string;
+  readonly email: string | null;
   readonly emailVerified: boolean;
   readonly providerData: readonly { readonly providerId: string }[];
 }
 
-export function isVerifiedGoogleAccount(account: CloudAccountLike): boolean {
+export function isVerifiedGoogleAccount(
+  account: Pick<CloudAccount, "emailVerified" | "providerData">,
+): boolean {
   return account.emailVerified
     && account.providerData.some(({ providerId }) => providerId === "google.com");
 }
