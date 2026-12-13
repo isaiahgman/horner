@@ -1332,7 +1332,7 @@ export function App() {
   const syncLabel = isQaPreview ? "QA preview"
     : reloadRequired === "setup" ? "Backup setup paused"
     : reloadRequired ? "Cloud version needs review"
-    : reconciling ? "Checking cloud backup…"
+    : reconciling && !preview ? "Checking cloud backup…"
     : syncStatus === "denied" ? "Cloud access denied"
     : account ? SYNC_LABELS[syncStatus]
     : "Device only";
@@ -1771,7 +1771,7 @@ export function App() {
               ) : (
                 <>
                   <div><strong>{syncStatus === "denied" ? "Cloud access needs attention." : "Protect your progress"}</strong><p>Sign in with Google to back up your reading and pick up on another device.</p></div>
-                  <button className="primary-button" type="button" onClick={signIn} disabled={reconciling}>{reconciling ? "Checking cloud…" : "Sign in with Google"}</button>
+                  <button className="primary-button" type="button" onClick={signIn} disabled={reconciling}>{reconciling && !preview ? "Checking cloud…" : "Sign in with Google"}</button>
                 </>
               )}
             </div>}

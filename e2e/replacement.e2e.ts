@@ -117,6 +117,7 @@ test("a backup can be previewed and cancelled without saving or downloading", as
     await expect(dialog).toContainText("1 of 10 completed");
     await expect(dialog).toContainText("0 days in History");
     await expect(dialog).toContainText("guest reading progress");
+    await expect(page.locator(".sync-status")).toHaveText("Device only");
     await expect(dialog.getByRole("button", { name: "Restore" })).toBeInViewport({ ratio: 1 });
     if (cancel === "escape") await page.keyboard.press("Escape");
     else await dialog.getByRole("button", { name: "Cancel" }).click();
