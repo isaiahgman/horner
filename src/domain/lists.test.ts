@@ -46,4 +46,9 @@ describe("Horner reading lists", () => {
       }
     }
   });
+
+  it("rejects misplaced and unknown chapter IDs in the reverse index", () => {
+    expect(() => cursorForChapter("acts", "matthew:1")).toThrow(RangeError);
+    expect(() => cursorForChapter("acts", "acts:29")).toThrow(RangeError);
+  });
 });

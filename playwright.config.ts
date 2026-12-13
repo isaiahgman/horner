@@ -32,6 +32,7 @@ export default defineConfig({
     },
   ],
   webServer: {
+    gracefulShutdown: { signal: "SIGTERM", timeout: 3_000 },
     command: previewCommand,
     url: "http://127.0.0.1:4173",
     reuseExistingServer: !process.env.CI,

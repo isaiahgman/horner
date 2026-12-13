@@ -16,6 +16,7 @@ export default defineConfig({
     { name: "mobile-webkit", use: { ...devices["iPhone 13"] } },
   ],
   webServer: {
+    gracefulShutdown: { signal: "SIGTERM", timeout: 3_000 },
     command: process.env.CI ? previewCommand : `npm run build && ${previewCommand}`,
     url: "https://127.0.0.1:4174",
     ignoreHTTPSErrors: true,
