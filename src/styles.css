@@ -558,6 +558,8 @@ main {
   text-align: center;
 }
 
+main h2[tabindex="-1"]:focus { outline: none; }
+
 .secondary-view > h2 {
   margin: 0 0 18px;
 }
@@ -572,11 +574,11 @@ main {
   line-height: 1.55;
 }
 
-.history-card {
+details.history-card {
   border-bottom: 1px solid var(--line);
 }
 
-.history-card summary {
+:is(.history-card, .history-additional-group) summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -586,7 +588,7 @@ main {
   list-style: none;
 }
 
-.history-card summary:focus-visible {
+:is(.history-card, .history-additional-group) summary:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
   border-radius: 10px;
@@ -622,7 +624,7 @@ details[open] > summary .history-toggle::after {
   transform: rotate(0);
 }
 
-.history-card summary::-webkit-details-marker {
+:is(.history-card, .history-additional-group) summary::-webkit-details-marker {
   display: none;
 }
 
@@ -631,14 +633,14 @@ details[open] > summary .history-toggle::after {
   gap: 4px;
 }
 
-.history-card summary strong {
+:is(.history-card, .history-additional-group) summary strong {
   font-size: 17px;
   font-weight: 600;
   line-height: 1.3;
   text-wrap: balance;
 }
 
-.history-card summary small {
+:is(.history-card, .history-additional-group) summary small {
   color: var(--muted);
 }
 
@@ -690,8 +692,79 @@ details[open] > summary .history-toggle::after {
   font-weight: 500;
 }
 
+.history-spread {
+  display: grid;
+  grid-template-columns: minmax(0, 38fr) minmax(0, 56fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: 6%;
+  height: max(270px, 100dvh - var(--bar-height) - var(--reading-gap) - env(safe-area-inset-bottom));
+}
+
+.history-dates, .history-chapters {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scroll-padding-block: 6px;
+  padding-bottom: 12px;
+}
+
+.history-dates { grid-column: 1; }
+.history-detail {
+  grid-area: 1 / 2 / 3;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: subgrid;
+}
+
+.history-detail h3 {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 6px 0 14px;
+  border-bottom: 1px solid var(--line-strong);
+  font-weight: 600;
+  font-size: clamp(18px, 2.7vw, 24px);
+  letter-spacing: -.03em;
+  text-wrap: balance;
+}
+
+button.history-card {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: clamp(8px, 1.5vw, 16px);
+  padding: 12px clamp(8px, 1.6vw, 18px);
+  border: 0;
+  text-align: left;
+  background: transparent;
+  border-radius: 16px;
+}
+
+button.history-card[aria-current] { background: var(--surface); }
+button.history-card:focus-visible { outline-offset: -3px; }
+button.history-card:active { background: var(--line-strong); }
+@media (hover: hover) {
+  button.history-card:not([aria-current]):hover { background: var(--line); }
+}
+
+.day-ring {
+  width: clamp(22px, 4vw, 32px);
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  fill: none;
+}
+
+button.history-card strong { font-size: clamp(14px, 2.1vw, 17px); font-weight: 600; }
+button.history-card small { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
+.history-detail .chapter-row { min-height: clamp(52px, 8svh, 68px); grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.history-detail .chapter-copy a { font-size: 17px; }
+
 .setting-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 13px;
   padding-block: 22px;
   border-bottom: 1px solid var(--line-strong);
@@ -853,6 +926,47 @@ details[open] > summary .history-toggle::after {
   font-weight: 600;
 }
 
+@media (min-width: 600px) {
+  .settings-view {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: clamp(20px, 4vw, 44px);
+    align-items: start;
+  }
+
+  .settings-view > h2 { grid-column: 1 / -1; }
+
+  .settings-view .backup-settings {
+    padding: 16px 16px 2px;
+    margin-bottom: 16px;
+    border-radius: 18px;
+    background: var(--surface);
+  }
+
+  .backup-actions {
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .preference {
+    grid-template-columns: minmax(0, 1fr) clamp(116px, 42%, 140px);
+    gap: 8px;
+  }
+
+  .preference label { text-wrap: balance; overflow-wrap: anywhere; }
+  .preference:last-child { border-bottom: 0; }
+  .preference select { min-width: 0; }
+}
+
+@media (min-width: 600px) and (max-height: 450px) {
+  .settings-view .setting-card { gap: 8px; }
+  .settings-view .cloud-card { padding: 12px; margin-bottom: 4px; }
+  .settings-view .backup-settings { padding: 12px 12px 0; margin-bottom: 12px; }
+  .preference { padding-block: 6px; }
+  .settings-view button, .storage-preference > span { min-height: 44px; }
+}
+
 .toast {
   position: fixed;
   z-index: 30;
@@ -1008,7 +1122,7 @@ details[open] > summary .history-toggle::after {
 
 .bottom-nav button:focus-visible { outline-offset: -2px; }
 
-.books-link:active, .bottom-nav button:active, .history-card summary:active .history-toggle {
+.books-link:active, .bottom-nav button:active, :is(.history-card, .history-additional-group) summary:active .history-toggle {
   background: var(--line-strong);
 }
 
@@ -1082,7 +1196,16 @@ details[open] > summary .history-toggle::after {
   .reading-progress { max-width: 310px; margin: clamp(14px, 6svh - 10px, 28px) auto 10px; }
   .chapter-row { min-height: clamp(58px, 8.1svh, 78px); padding-block: 5px; }
   .today-view :is(.chapter-copy, .additional-copy) a { font-size: 19px; }
-  .secondary-view { max-width: 620px; margin: auto; }
+  .secondary-view > h2 {
+    font-size: clamp(30px, 6svh, 40px);
+    margin-bottom: clamp(12px, 3svh, 20px);
+  }
+  .app-shell:has(.history-spread), main:has(.history-spread) { padding-bottom: 0; }
+  .toast { bottom: max(12px, env(safe-area-inset-bottom)); }
+  .app-shell:has(.toast):not(:has(.history-spread)) {
+    padding-bottom: calc(112px + env(safe-area-inset-bottom));
+  }
+  .app-shell:has(.toast) .history-spread { height: max(240px, 100dvh - var(--bar-height) - var(--reading-gap) - 110px); }
 }
 
 /* Let the summary scroll on windows too short to hold it. */

@@ -124,13 +124,15 @@ test("additional chapters reveal stable batches and allow tail-only undo", async
   })).toHaveCount(0);
   const showNext = page.getByRole("button", { name: "Show next 3 chapters" });
   await expect(showNext).toBeVisible();
-  await showNext.click();
+  await showNext.press("Enter");
   await expect(page.getByRole("link", {
     name: "Open additional Matthew 5 on ESV.org in a new tab",
   })).toBeVisible();
-  await expect(page.getByRole("checkbox", {
+  const nextChapter = page.getByRole("checkbox", {
     name: "Mark additional chapter read: Matthew 5",
-  })).toBeEnabled();
+  });
+  await expect(nextChapter).toBeFocused();
+  await expect(nextChapter).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("checkbox", {
     name: "Mark additional chapter read: Matthew 6",
   })).toBeDisabled();
@@ -164,9 +166,20 @@ test("one list can track twenty chapters through quiet three-chapter batches", a
   await expect(page.getByText("Beyond the ten · 19 chapters")).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Chapters completed today" }))
     .toHaveAttribute("aria-valuenow", "1");
-  await expect(page.getByRole("button", {
+  const earlier = page.getByRole("button", {
     name: "Show 15 earlier additional chapters",
-  })).toBeVisible();
+  });
+  await earlier.press("Enter");
+  const hide = page.getByRole("button", { name: "Hide 15 earlier additional chapters" });
+  await expect(hide).toBeFocused();
+  const first = page.getByRole("link", { name: /Open additional Matthew 2 / });
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await hide.press("Enter");
+  await expect(first).toHaveCount(0);
+  const next = page.getByRole("checkbox", { name: "Mark additional chapter read: Matthew 21" });
+  await expect(next).toBeFocused();
+  await expect(next).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("Beyond the ten · 19 chapters")).toBeVisible();
   for (let chapter = 20; chapter >= 14; chapter -= 1) {
     await page.getByRole("checkbox", {
       name: `Mark additional chapter unread: Matthew ${chapter}`,

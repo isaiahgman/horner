@@ -28,6 +28,29 @@ test("dark is the default, light persists and System follows the device", async 
   await expect(root).toHaveCSS("background-color", "rgb(255, 255, 255)");
 });
 
+test("open tabs share appearance while System uses each tab's device colors", async ({ page, context }) => {
+  const other = await context.newPage();
+  await page.emulateMedia({ colorScheme: "light" });
+  await other.emulateMedia({ colorScheme: "dark" });
+  for (const tab of [page, other]) {
+    await openToday(tab);
+    await tab.getByRole("button", { name: "Settings", exact: true }).click();
+  }
+
+  await page.getByLabel("Appearance").selectOption("light");
+  await expect(other.getByLabel("Appearance")).toHaveValue("light");
+  await expect(other.locator("html")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(other.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#ffffff");
+
+  await other.getByLabel("Appearance").selectOption("system");
+  await expect(page.getByLabel("Appearance")).toHaveValue("system");
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "light");
+  await expect(other.locator("html")).toHaveAttribute("data-palette", "dark");
+  await other.getByLabel("Appearance").selectOption("dark");
+  await expect(page.getByLabel("Appearance")).toHaveValue("dark");
+  await expect(page.locator("html")).toHaveCSS("background-color", "rgb(13, 13, 13)");
+});
+
 test("blocked storage leaves appearance usable for this session", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, "localStorage", {

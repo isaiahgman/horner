@@ -11,17 +11,32 @@ function updateBrowserColor() {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#ffffff" : "#0d0d0d");
 }
 
-export function initializeAppearance() {
-  const lightSystem = window.matchMedia(lightQuery);
+function readAppearance(event?: StorageEvent) {
+  if (event && event.key !== key && event.key !== null) return;
   try {
+    if (event && event.storageArea !== localStorage) return;
+    // Read the latest choice even if another tab queued several changes.
     const saved = localStorage.getItem(key);
-    if (saved === "light" || saved === "system") document.documentElement.dataset.theme = saved;
+    const theme = saved === "light" || saved === "system" ? saved : "dark";
+    document.documentElement.dataset.theme = theme;
+    // Settings uses an uncontrolled select. Its default only applies at mount.
+    const select = document.querySelector<HTMLSelectElement>("select#appearance");
+    if (select) select.value = theme;
   } catch {
-    // Keep the HTML default when site storage is blocked.
+    // Preserve the current tab's choice when site storage is blocked.
   }
   updateBrowserColor();
+}
+
+export function initializeAppearance() {
+  const lightSystem = window.matchMedia(lightQuery);
+  readAppearance();
+  window.addEventListener("storage", readAppearance);
   lightSystem.addEventListener("change", updateBrowserColor);
-  return () => lightSystem.removeEventListener("change", updateBrowserColor);
+  return () => {
+    window.removeEventListener("storage", readAppearance);
+    lightSystem.removeEventListener("change", updateBrowserColor);
+  };
 }
 
 export function saveAppearance(theme: string): boolean {

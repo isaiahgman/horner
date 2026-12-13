@@ -46,7 +46,8 @@ Additional chapters have a separate total. Completion summaries appear below the
 moves the next tap target or obscures it with a notification. Both the chapter
 reference and its arrow open the passage. The checkbox and continuation
 control have separate touch targets. Tapping the device or cloud status opens
-Settings. Each navigation destination opens at the top.
+Settings. Switching tabs opens the new view at the top and moves keyboard
+focus to its heading. Closing a restore preview returns focus to Import.
 
 The layout follows the available window, including iPad Split View beside
 Apple Books. Below 600 CSS pixels, the date and olive grove sit above the
@@ -56,11 +57,14 @@ in the masthead. The navigation stays in reach while scrolling, and the
 reading summary stays visible when the window is tall enough. Short landscape
 windows use a smaller heading and illustration.
 Changing the window size preserves checked chapters and expanded lists.
+From 600 CSS pixels, Settings places account and reading preferences beside
+backup, storage and reset controls. Narrower windows stack them.
 The illustration and both styles of EB Garamond are bundled for offline use.
 
 Dark is the default appearance. Settings also offers Light and System, which
 follows the device. The preference is local to this browser and independent of
-reading backups and cloud profiles. Only navigation and the Apple Books
+reading backups and cloud profiles. Open tabs share the latest preference.
+Only navigation and the Apple Books
 shortcut use translucent glass. They fall back to solid surfaces when the browser
 reports reduced transparency, increased contrast or lacks backdrop filters.
 The tab highlight moves only when the reader allows motion.
@@ -68,6 +72,8 @@ The tab highlight moves only when the reader allows motion.
 A completed core row offers a per-list continuation control. Opening it reveals
 the next three consecutive references without changing progress. Opening
 the panel brings the next available checkbox above the phone navigation.
+Showing another batch or hiding earlier chapters moves focus to the next
+available action. Revealing earlier chapters brings the first one into view.
 Collapsing the panel returns keyboard focus to the button that opened it. Additional
 completion is a gap-free prefix: only the next unread chapter can be added and
 only the most recently added chapter can be undone. Further groups of three are
@@ -81,7 +87,11 @@ completion controls. History lists sessions the reader actually had, shows the
 core completed count plus a separate additional count, and can reveal the ten
 core results and exact additional references. The newest 30 dated summaries
 appear first. **Show older days** reveals the next 30, and chapter links and status
-marks load when a day is expanded. The home screen must not show
+marks load when a day is expanded. From 600 CSS pixels, the date list and
+selected reading scroll independently. History initially shows the newest
+session. Select another date by tapping or using the up and down arrow keys.
+Folding back to a narrow window expands the selected day inline.
+The home screen must not show
 backlogs, streak pressure, missed-day warnings, charts, or productivity scores.
 
 Signed-out reading belongs to a guest profile. Each verified Google account has
