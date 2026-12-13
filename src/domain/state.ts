@@ -75,8 +75,16 @@ function assertRolloverHour(rolloverHour: number): void {
   }
 }
 
+export function isDailyGoal(value: unknown, maximum = MAX_DAILY_GOAL): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= maximum;
+}
+
+export function isStartList(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < LIST_IDS.length;
+}
+
 function assertDailyGoal(goal: number): void {
-  if (!Number.isInteger(goal) || goal < 1 || goal > MAX_DAILY_GOAL) {
+  if (!isDailyGoal(goal)) {
     throw new RangeError(`dailyGoal must be an integer from 1 through ${MAX_DAILY_GOAL}`);
   }
 }
@@ -146,7 +154,7 @@ export function createSession(
   startList = 0,
 ): ReadingSession {
   assertDailyGoal(goal);
-  if (!Number.isInteger(startList) || startList < 0 || startList >= LIST_IDS.length) {
+  if (!isStartList(startList)) {
     throw new RangeError("startList must be a valid zero-based list index");
   }
   return {
