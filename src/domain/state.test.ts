@@ -9,10 +9,8 @@ import {
   type ListId,
 } from "./lists.js";
 import {
-  additionalCompletedCount,
   chapterAtOffset,
   completeNextAdditionalChapter,
-  completedCount,
   coreCompleted,
   createInitialState,
   createSession,
@@ -22,7 +20,6 @@ import {
   MAX_DAILY_GOAL,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   MAX_READING_HISTORY_SESSIONS,
-  nextAdditionalChapters,
   plannedCompletedCount,
   plannedCount,
   plannedLists,
@@ -32,6 +29,7 @@ import {
   rolloverIfNeeded,
   setCompletion,
   setDailyGoal,
+  setPlannedCompletion,
   setPreviousSessionCompletedCount,
   setPreviousSessionCompletion,
   setReadingSettings,
@@ -136,9 +134,8 @@ describe("daily chapter plans", () => {
   it("rotates the remainder of 15 without moving rows or counting extra reading toward other lists", () => {
     let state = start(15);
     for (const id of LIST_IDS) state = setCompletion(state, id, true);
+    state = setPlannedCompletion(state, "gospels", 1, true);
     state = completeNextAdditionalChapter(state, "gospels");
-    state = completeNextAdditionalChapter(state, "gospels");
-    expect(completedCount(state.activeSession)).toBe(10);
     expect(totalCompletedCount(state.activeSession)).toBe(12);
     expect(plannedCompletedCount(state.activeSession)).toBe(11);
     expect(extraCount(state.activeSession)).toBe(1);
@@ -153,13 +150,45 @@ describe("daily chapter plans", () => {
       .toEqual([1, 1, 1, 1, 1, 2, 2, 2, 2, 2]);
   });
 
+  it("keeps planned and additional controls on their own side of the assignment", () => {
+    const initial = start(15);
+    expect(setPlannedCompletion(initial, "gospels", 1, true)).toBe(initial);
+    expect(() => setPlannedCompletion(initial, "gospels", -1, true)).toThrow(RangeError);
+    const first = setPlannedCompletion(initial, "gospels", 0, true);
+    expect(setPlannedCompletion(first, "gospels", 0, true)).toBe(first);
+    expect(() => completeNextAdditionalChapter(first, "gospels", 1)).toThrow(/planned/);
+
+    const second = setPlannedCompletion(first, "gospels", 1, true);
+    expect(second.revision).toBe(initial.revision + 2);
+    expect(second.activeSession.chapters).toBe(initial.activeSession.chapters);
+    expect(plannedCompletedCount(second.activeSession)).toBe(2);
+    expect(extraCount(second.activeSession)).toBe(0);
+    expect(setPlannedCompletion(second, "gospels", 0, false)).toBe(second);
+    expect(setPlannedCompletion(second, "gospels", 2, true)).toBe(second);
+    expect(undoLastAdditionalChapter(second, "gospels", 2)).toBe(second);
+
+    const extra = completeNextAdditionalChapter(second, "gospels", 2);
+    expect(extraCount(extra.activeSession)).toBe(1);
+    expect(() => setPlannedCompletion(extra, "gospels", 1, false)).toThrow(/Undo additional/);
+    const planned = undoLastAdditionalChapter(extra, "gospels", 3);
+    const undone = setPlannedCompletion(planned, "gospels", 1, false);
+    expect(undone.activeSession).toEqual(first.activeSession);
+    expect(setPlannedCompletion(undone, "gospels", 1, false)).toBe(undone);
+    expect(setPlannedCompletion(undone, "gospels", 0, false).activeSession)
+      .toEqual(initial.activeSession);
+  });
+
+  it("ignores a planned control for an unscheduled list", () => {
+    const initial = start(2);
+    expect(setPlannedCompletion(initial, "acts", 0, true)).toBe(initial);
+  });
+
   it.each([10, 20, 30])("can complete a goal of %i over full rounds", (goal) => {
     let state = start(goal);
     for (const id of LIST_IDS) {
       expect(plannedCount(state.activeSession, id)).toBe(goal / 10);
-      state = setCompletion(state, id, true);
-      for (let offset = 1; offset < goal / 10; offset++) {
-        state = completeNextAdditionalChapter(state, id);
+      for (let offset = 0; offset < goal / 10; offset++) {
+        state = setPlannedCompletion(state, id, offset, true);
       }
     }
     expect(plannedCompletedCount(state.activeSession)).toBe(goal);
@@ -186,9 +215,7 @@ describe("daily chapter plans", () => {
           for (let offset = 0; offset < plannedCount(session, id); offset++) {
             const expected = chapters[(cursors[id] + totals[id]) % chapters.length];
             expect(chapterAtOffset(session, id, offset).id).toBe(expected?.id);
-            state = offset === 0
-              ? setCompletion(state, id, true)
-              : completeNextAdditionalChapter(state, id);
+            state = setPlannedCompletion(state, id, offset, true);
             totals[id]++;
           }
         }
@@ -267,8 +294,8 @@ describe("daily chapter plans", () => {
 
   it("preserves a legacy goal in history and caps it only on reactivation without losing progress", () => {
     let state = start(30);
-    state = setCompletion(state, "gospels", true);
-    for (let count = 2; count <= 10; count++) state = completeNextAdditionalChapter(state, "gospels");
+    for (let offset = 0; offset < 3; offset++) state = setPlannedCompletion(state, "gospels", offset, true);
+    for (let count = 4; count <= 10; count++) state = completeNextAdditionalChapter(state, "gospels");
     const archived = { ...state.activeSession, goal: LEGACY_MAX_DAILY_GOAL };
     const rolled = { ...rolloverIfNeeded(state, day(2)), history: [archived] };
     expect(plannedCompletedCount(archived)).toBe(10);
@@ -299,7 +326,7 @@ describe("reading state machine", () => {
       "isaiah:1",
       "acts:1",
     ]);
-    expect(completedCount(state.activeSession)).toBe(0);
+    expect(plannedCompletedCount(state.activeSession)).toBe(0);
   });
 
   it("records completion without replacing the visible chapter", () => {
@@ -315,7 +342,6 @@ describe("reading state machine", () => {
 
   it("tracks contiguous additional chapters without changing the core ten count", () => {
     let state = createInitialState(localDate("2026-08-03T12:00:00"));
-    expect(nextAdditionalChapters(state.activeSession, "gospels")).toEqual([]);
 
     for (const listId of LIST_IDS) state = setCompletion(state, listId, true);
     for (let index = 0; index < 20; index += 1) {
@@ -323,13 +349,13 @@ describe("reading state machine", () => {
     }
     state = completeNextAdditionalChapter(state, "acts");
 
-    expect(completedCount(state.activeSession)).toBe(10);
+    expect(plannedCompletedCount(state.activeSession)).toBe(10);
     expect(totalCompletedCount(state.activeSession)).toBe(31);
-    expect(additionalCompletedCount(state.activeSession)).toBe(21);
-    expect(additionalCompletedCount(state.activeSession, "gospels")).toBe(20);
+    expect(extraCount(state.activeSession)).toBe(21);
+    expect(extraCount(state.activeSession, "gospels")).toBe(20);
     expect(state.activeSession.completedCounts.gospels).toBe(21);
     expect(state.activeSession.chapters.gospels).toBe("matthew:1");
-    expect(nextAdditionalChapters(state.activeSession, "gospels").map(({ label }) => label))
+    expect([21, 22, 23].map((offset) => chapterAtOffset(state.activeSession, "gospels", offset).label))
       .toEqual(["Matthew 22", "Matthew 23", "Matthew 24"]);
   });
 
@@ -339,7 +365,7 @@ describe("reading state machine", () => {
     expect(chapterAtOffset(state.activeSession, "gospels", 28).label).toBe("Mark 1");
     expect(chapterAtOffset(state.activeSession, "acts", 28).label).toBe("Acts 1");
     expect(() => chapterAtOffset(state.activeSession, "acts", -1)).toThrow(RangeError);
-    expect(() => nextAdditionalChapters(state.activeSession, "acts", 1.5)).toThrow(
+    expect(() => chapterAtOffset(state.activeSession, "acts", 1.5)).toThrow(
       RangeError,
     );
   });
@@ -380,7 +406,6 @@ describe("reading state machine", () => {
         },
       },
     };
-    expect(nextAdditionalChapters(atLimit.activeSession, "gospels")).toEqual([]);
     expect(() => completeNextAdditionalChapter(atLimit, "gospels")).toThrow(
       /limit has been reached/,
     );
@@ -430,7 +455,7 @@ describe("reading state machine", () => {
       acts: "Acts 25",
     });
     expect(next.history).toHaveLength(1);
-    expect(completedCount(next.activeSession)).toBe(0);
+    expect(plannedCompletedCount(next.activeSession)).toBe(0);
     expect(next.revision).toBe(state.revision + 1);
   });
 
@@ -439,7 +464,7 @@ describe("reading state machine", () => {
       acts: "acts:28",
     });
     state = setCompletion(state, "acts", true);
-    expect(nextAdditionalChapters(state.activeSession, "acts").map(({ label }) => label))
+    expect([1, 2, 3].map((offset) => chapterAtOffset(state.activeSession, "acts", offset).label))
       .toEqual(["Acts 1", "Acts 2", "Acts 3"]);
     state = completeNextAdditionalChapter(state, "acts");
     state = completeNextAdditionalChapter(state, "acts");

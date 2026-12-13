@@ -43,8 +43,7 @@ export interface ReadingSession {
   readonly chapters: Readonly<ListRecord<ChapterId>>;
   /**
    * Contiguous chapters completed from each session's fixed starting chapter.
-   * Zero leaves the core chapter unread, one completes only that chapter, and
-   * larger values include additional consecutive chapters from the same list.
+   * Only counts above the list's planned assignment include additional reading.
    */
   readonly completedCounts: Readonly<ListRecord<number>>;
 }
@@ -215,6 +214,7 @@ export function createInitialState(
   };
 }
 
+/** First-chapter shortcut retained for existing callers. Use setPlannedCompletion for rows. */
 export function setCompletion(
   state: ReadingState,
   listId: ListId,
@@ -240,32 +240,9 @@ export function coreCompleted(session: ReadingSession, listId: ListId): boolean 
   return session.completedCounts[listId] > 0;
 }
 
-export function completedCount(session: ReadingSession): number {
-  return LIST_IDS.filter((listId) => coreCompleted(session, listId)).length;
-}
-
 export function totalCompletedCount(session: ReadingSession): number {
   return LIST_IDS.reduce(
     (total, listId) => total + session.completedCounts[listId],
-    0,
-  );
-}
-
-export function additionalCompletedCount(session: ReadingSession): number;
-export function additionalCompletedCount(
-  session: ReadingSession,
-  listId: ListId,
-): number;
-export function additionalCompletedCount(
-  session: ReadingSession,
-  listId?: ListId,
-): number {
-  if (listId !== undefined) {
-    return Math.max(0, session.completedCounts[listId] - 1);
-  }
-  return LIST_IDS.reduce(
-    (total, currentListId) =>
-      total + Math.max(0, session.completedCounts[currentListId] - 1),
     0,
   );
 }
@@ -299,27 +276,6 @@ export function chapterAtOffset(
   return chapterAt(listId, (startingCursor + (offset % listLength)) % listLength);
 }
 
-export function nextAdditionalChapters(
-  session: ReadingSession,
-  listId: ListId,
-  limit = 3,
-): readonly ChapterReference[] {
-  if (!Number.isSafeInteger(limit) || limit < 0) {
-    throw new RangeError("chapter preview limit must be a nonnegative safe integer");
-  }
-  const completed = session.completedCounts[listId];
-  if (completed === 0 || completed >= MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION) {
-    return [];
-  }
-  const available = Math.min(
-    limit,
-    MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION - completed,
-  );
-  return Array.from({ length: available }, (_, index) =>
-    chapterAtOffset(session, listId, completed + index),
-  );
-}
-
 function setActiveSessionCompletedCount(
   state: ReadingState,
   listId: ListId,
@@ -343,6 +299,26 @@ function setActiveSessionCompletedCount(
   };
 }
 
+/** Only the next unread row or last completed row can change the contiguous count. */
+export function setPlannedCompletion(
+  state: ReadingState,
+  listId: ListId,
+  offset: number,
+  completed: boolean,
+): ReadingState {
+  assertOffset(offset);
+  const planned = plannedCount(state.activeSession, listId);
+  if (offset >= planned) return state;
+
+  const current = state.activeSession.completedCounts[listId];
+  if (!completed && current > planned) {
+    throw new Error("Undo additional chapters first.");
+  }
+  const expected = completed ? offset : offset + 1;
+  if (current !== expected) return state;
+  return setActiveSessionCompletedCount(state, listId, completed ? offset + 1 : offset);
+}
+
 export function completeNextAdditionalChapter(
   state: ReadingState,
   listId: ListId,
@@ -355,6 +331,9 @@ export function completeNextAdditionalChapter(
   }
   if (currentCount === 0) {
     throw new Error("Complete the core chapter before reading additional chapters");
+  }
+  if (currentCount < plannedCount(state.activeSession, listId)) {
+    throw new Error("Complete the planned chapters before reading additional chapters");
   }
   if (currentCount === MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION) {
     throw new RangeError("The per-list reading limit has been reached for this session");
@@ -372,7 +351,7 @@ export function undoLastAdditionalChapter(
     assertCompletedCount(expectedCompletedCount);
     if (expectedCompletedCount !== currentCount) return state;
   }
-  if (currentCount <= 1) return state;
+  if (currentCount <= plannedCount(state.activeSession, listId)) return state;
   return setActiveSessionCompletedCount(state, listId, currentCount - 1);
 }
 

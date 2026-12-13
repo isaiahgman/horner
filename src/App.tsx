@@ -54,7 +54,7 @@ import {
   rebaseReadingState,
   resetReadingState,
   rolloverIfNeeded,
-  setCompletion,
+  setPlannedCompletion,
   setReadingSettings,
   undoLastAdditionalChapter,
   type ReadingSession,
@@ -1420,14 +1420,7 @@ export function App() {
     const current = prepareTodayMutation();
     if (!current) return;
     try {
-      if (!completed && extraCount(current.activeSession, listId)) {
-        throw new Error("Undo additional chapters first.");
-      }
-      const next = offset === 0
-        ? setCompletion(current, listId, completed)
-        : completed
-          ? completeNextAdditionalChapter(current, listId, offset)
-          : undoLastAdditionalChapter(current, listId, offset + 1);
+      const next = setPlannedCompletion(current, listId, offset, completed);
       persistState(next);
       if (!completed && next !== current && expandedListId === listId) {
         setExpandedListId(null);

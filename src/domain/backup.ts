@@ -311,7 +311,7 @@ export function normalizeReadingState(value: unknown): ReadingState {
   };
 }
 
-export function parseBackupJson(json: string, now: Date = new Date()): ReadingState {
+export function parseBackupJson(json: string, now: Date): ReadingState {
   const state = normalizeReadingState(JSON.parse(json) as unknown);
   if (state.revision > MAX_IMPORT_REVISION) {
     throw new Error(
