@@ -26,6 +26,18 @@ GitHub environments alone do not create blue/green hosting.
   CI success establishes checks passed; it does not prove a release was used
   successfully. Merge one small change at a time, then verify the live result.
 
+### Upgrading to the guarded device journal
+
+Journal v6 introduces device write tokens. Legacy entries remain readable.
+An older tab using the same IndexedDB table can still bypass these checks.
+Before editing after the update, bring all tabs online and reload them,
+including any installed copy. Protect unsynced work with a private export
+first. Verify the new build identifier in Settings under Diagnostics.
+
+This release changes the automated rollback boundary. If the new build has
+a problem, prepare a forward fix that preserves the device tokens and reads
+v6 journals. Never force an older frontend onto the updated records.
+
 ## After deploying
 
 Confirm the whole production workflow succeeded. Reopen/focus the online PWA

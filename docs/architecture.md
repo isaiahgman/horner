@@ -12,7 +12,11 @@ Rollover is evaluated when the app opens or regains focus, so the browser does
 not need to remain open overnight.
 
 Keep one deployable PWA. Modules hide different reasons to change. See
-[production imports](dependencies.md) and the [audit and decisions](architecture-audit.md).
+[production imports](dependencies.md), the [original audit](architecture-audit.md)
+and the [design decisions](decisions.md). For a change, use the
+[maintenance guide](maintenance.md) and [failure matrix](failure-matrix.md)
+to select regression tests. For sizing, compare [history benchmarks](performance.md)
+with [emulated Firestore usage](firestore-usage.md).
 
 | Concern | Location | Responsibility |
 | --- | --- | --- |
@@ -25,6 +29,8 @@ Keep one deployable PWA. Modules hide different reasons to change. See
 | Cloud sync | `src/data/cloud.ts` | Google sign-in, server I/O, transactional create and a memory-only Firestore cache |
 | Reader links | `src/domain/bible-links.ts` | Validated ESV.org chapter URLs |
 | Account and copy selection | `src/data/cloud-config.ts`, `reconcile.ts` | Minimal account shape, error classification, copy precedence, conflict policy and rollover after selection |
+| Profile lifecycle | `src/data/profile.ts` | Pair account and scope, open an established record or wait for verified setup. See [opening outcomes](lifecycle.md) |
+| Diagnostics | `src/sync-status.ts`, `Diagnostics.tsx` | Classify sync failures and show the active session’s last successful sync |
 | App shell | `src/App.tsx` | Own active profile, coordinate async work, persist transitions, navigate, show Settings and manage recovery |
 | Today and History | `src/TodayView.tsx`, `HistoryView.tsx`, `ReadingRows.tsx` | Today owns continuation behavior, History owns day selection and read-only details, both use the same chapter rows |
 | Preferences | `src/PlanPicker.tsx`, `AppearanceSlider.tsx`, `StoragePreference.tsx`, `appearance.ts` | Plan input, browser storage grant and device-local theme |
@@ -199,6 +205,13 @@ makes retries idempotent. This archive stays outside the live profile and
 cloud document. A later write from another tab can invalidate the pending
 choice without erasing copies already archived.
 
+A live tab can save or adopt a newer server copy before any tab opens the
+chooser. When it advances the local version it also archives any set of
+two or more distinct eligible sibling edits, excluding its own burst.
+The chosen write stays active. Three simultaneously writing tabs may
+therefore leave extra local recovery copies. This check excludes explicit
+resets, imports and provisional setup. It adds no cloud writes.
+
 1. After the archive transaction, `loadReadingState` signals
    `DeviceRecoveryRequired`. App keeps the active state empty. The reader
    can compare snapshots or download JSON without triggering rollover or
@@ -325,6 +338,21 @@ stale restoration and catch the common two-copy conflict at reconciliation.
 They are not a general collaborative merge algorithm: avoid editing the same
 account on multiple offline devices at the same time. If that becomes a real
 requirement, introduce operation-level merging and dedicated concurrency tests.
+
+### Diagnosing sync problems
+
+In Settings, expand **Diagnostics** under **Backup and storage**. The build
+identifier comes from the Actions commit SHA, or the QA source SHA for
+isolated previews. A local build can have no identifier. A successful
+reconciliation or write sets the last sync time using the device clock.
+Changing profiles or reloading clears that timestamp and any failure
+category. No diagnostics are uploaded or persisted.
+
+A quota or rate limit message reflects a returned `resource-exhausted`
+code. SDK retries may instead surface as a timeout or a pending save.
+**Unconfirmed** means the page cannot currently confirm protection.
+It does not count queued changes. A device save warning takes priority.
+[Export a backup](recovery.md) before closing if the device cannot save.
 
 ## Firebase review and verification
 

@@ -78,14 +78,14 @@ never infer an old plan from current preferences.
 
 ## What the graph shows
 
-| Metric | Before | After |
-| --- | ---: | ---: |
-| Production TS/TSX modules | 21 | 26 |
-| Unique internal importer → dependency pairs | 48 | 67 |
-| Cycles including type and lazy edges | 0 | 0 |
-| Direct internal dependencies of App | 17 | 18 |
-| Direct consumers of state / lists | 9 / 7 | 13 / 11 |
-| App lines | 2,037 | 1,524 |
+| Metric | Baseline | Initial refactor (60807c8) | After lifecycle review |
+| --- | ---: | ---: | ---: |
+| Production TS/TSX modules | 21 | 26 | 29 |
+| Unique internal importer → dependency pairs | 48 | 67 | 75 |
+| Cycles including type and lazy edges | 0 | 0 | 0 |
+| Direct internal dependencies of App | 17 | 18 | 21 |
+| Direct consumers of state / lists | 9 / 7 | 13 / 11 | 14 / 11 |
+| App lines | 2,037 | 1,524 | 1,371 |
 
 The extra edges expose dependencies of the extracted views, recovery screen and device journal. The
 gain is isolation. A History detail edit can now stay in History and shared
@@ -140,6 +140,13 @@ now preserves each distinct copy and lets the reader decide. Browser tests
 parse the downloads, check sign-out isolation, race two choices and verify
 that deleting an archive leaves the active profile intact.
 
+An additional regression exercises a third tab advancing the durable parent
+before the next open. Previously this could silently discard two interrupted
+branches. Both the winning local save and a changed cloud reconciliation
+now archive competing copies in the same transaction as the winning state.
+See [failure coverage](failure-matrix.md) for the boundaries, including
+independent edits on separate devices.
+
 ## Residual risks and triggers for further work
 
 1. **Competing writers.** Refresh all open tabs on upgrade. Older versions
@@ -148,23 +155,25 @@ that deleting an archive leaves the active profile intact.
    merging only if simultaneous editing becomes a product requirement.
    Recovery depends on browser storage retaining the journals. Download
    important recovered copies before clearing browser data.
-2. **Profile orchestration.** App retains interaction locks, auth generations,
+2. **Profile orchestration.** [Account opening](lifecycle.md) now distinguishes
+   waiting, provisional, established and superseded sessions. App retains locks,
    pending writes, replacement dialogs and Settings. The shared harness
    still observes React internals. For the next sync change, add a synthetic
    browser case first, then extract one lifecycle operation at a time.
    Keep release checks aligned. Remove or migrate the remaining first-row
    fixture helpers and test-only history correction paths only after deciding
    whether correction is supported. History remains read-only.
-3. **Operational visibility and scale.** Invalid data, permission failures and
-   storage failures get distinct recovery paths. Other failures can collapse
-   into “offline”. If support cases recur, expose a local operation and error
-   category without UID, email, chapter data or tokens. Profile large-history
-   tap latency before redesigning synchronous journal serialization, full
-   document writes or equal-revision JSON comparison (which assumes canonical
-   field order). Check Spark quotas and existing dependency overrides when
-   upgrading. No new packages, services or telemetry were added.
+3. **Operational visibility and scale.** [Session diagnostics](architecture.md#diagnosing-sync-problems)
+   show fixed error categories without personal data. Check [large histories](performance.md)
+   and [Firestore operations](firestore-usage.md) before changing the data
+   model. Reconciliation still assumes canonical field order when comparing
+   equal revisions. Keep SDK upgrades separate and [revisit overrides](maintenance.md)
+   as parent packages change.
 
 ## Verification record
+
+The following results cover the initial refactor through `60807c8`.
+For later changes, use the verification run associated with the actual head.
 
 On Node 22.24.0 with locked dependencies, the initial checkout passed
 strict type checking, 230 Vitest cases and the production build. The new

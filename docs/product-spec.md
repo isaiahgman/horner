@@ -118,6 +118,12 @@ to the guest profile; it neither displays nor deletes the account profile. An
 explicit first sign-in with guest transfer checked may adopt guest progress only when that account has no
 existing account or cloud state.
 
+In Settings, **Backup and storage → Diagnostics** starts collapsed. Show the
+build identifier, device save status and cloud status. For a signed-in
+reader also show the last successful sync in this session and any active
+failure category. Keep this information in memory. Do not expose account
+identifiers, chapter details, credentials or raw errors in Diagnostics.
+
 ## MVP scope
 
 1. Flexible daily goal, sequential controls within each list, and
@@ -225,8 +231,10 @@ durable offline store.
   device copy, compare them before continuing. Offer JSON downloads and
   keep each recovered copy under that profile in Settings. Deleting an
   archived copy requires confirmation and leaves current progress intact.
-  Identical changes recover automatically. Reading and cloud uploads wait
-  for a decision. Account setup still requires its server check.
+  When a third tab saves first, keep competing copies available in Settings
+  without replacing the successful save. Identical changes recover automatically.
+  While a choice is open, reading and cloud uploads wait for a decision.
+  Account setup still requires its server check.
 - Guest progress is not silently merged into an existing account; both local
   profiles remain intact. Equal-revision divergence within one account still
   requires an explicit device-or-cloud choice.

@@ -63,6 +63,10 @@ Tap **Read** there if prompted and use the book’s contents to find the chapter
 - Local profiles are not encrypted against someone using the same browser or
   OS profile. Use a separate profile on shared or untrusted devices.
 
+To check a save, open **Settings → Backup and storage → Diagnostics**.
+The last sync time applies to this session. If the device cannot save,
+export your progress before closing.
+
 See [sync details](docs/architecture.md#local-and-cloud-lifecycle) and the
 [reading-data recovery guide](docs/recovery.md).
 
@@ -143,3 +147,5 @@ recovery, see the [release safety runbook](docs/release-safety.md).
 
 - [Product specification](docs/product-spec.md): reading behavior and acceptance criteria
 - [Architecture and operations](docs/architecture.md): state flow, persistence, testing, and deployment
+- [Maintenance guide](docs/maintenance.md) and [failure matrix](docs/failure-matrix.md)
+- [History benchmarks](docs/performance.md) and [Firestore usage](docs/firestore-usage.md)
