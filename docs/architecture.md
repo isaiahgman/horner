@@ -11,23 +11,71 @@ It has no application server, scheduled job, Bible-text API, or paid runtime.
 Rollover is evaluated when the app opens or regains focus, so the browser does
 not need to remain open overnight.
 
-The layers are deliberately narrow:
+Keep one deployable PWA. Modules hide different reasons to change. See
+[production imports](dependencies.md) and the [audit and decisions](architecture-audit.md).
 
 | Concern | Location | Responsibility |
 | --- | --- | --- |
-| Chapter topology | `src/domain/lists.ts` | Ten ordered, independently looping sequences and Day 1 defaults |
-| State machine | `src/domain/state.ts` | Reading-date calculation, rotating daily plans, contiguous continuation counts, cursor advancement, correction, and reset |
+| Chapter topology | `src/domain/lists.ts` | Ten ordered, independently looping sequences and chapter lookup |
+| State machine | `src/domain/state.ts` | Day 1 defaults, reading-date calculation, rotating daily plans, contiguous continuation counts, cursor advancement, correction, and reset |
+| Backup contract | `src/domain/backup.ts` | Normalize old versions, reject invalid timelines and apply file-only recovery checks with supplied time |
 | Local persistence | `src/data/database.ts` | Guest- and UID-scoped Dexie/IndexedDB state used immediately and offline |
 | Cloud codec | `src/data/cloud-codec.ts` | Validated compact encoding for the atomic Firestore backup and cloud-schema migration |
-| Cloud sync | `src/data/cloud.ts` | Google sign-in, server reconciliation, and a memory-only Firestore cache |
+| Cloud sync | `src/data/cloud.ts` | Google sign-in, server I/O, transactional create and a memory-only Firestore cache |
 | Reader links | `src/domain/bible-links.ts` | Validated ESV.org chapter URLs |
-| UI | `src/App.tsx` | Phone-first list, focus mode, history, settings, and recovery actions |
+| Account and copy selection | `src/data/cloud-config.ts`, `reconcile.ts` | Minimal account shape, error classification, copy precedence, conflict policy and rollover after selection |
+| App shell | `src/App.tsx` | Own active profile, coordinate async work, persist transitions, navigate, show Settings and manage recovery |
+| Today and History | `src/TodayView.tsx`, `HistoryView.tsx`, `ReadingRows.tsx` | Today owns continuation behavior, History owns day selection and read-only details, both use the same chapter rows |
+| Preferences | `src/PlanPicker.tsx`, `StoragePreference.tsx`, `appearance.ts` | Plan input, browser storage grant and device-local theme |
+| Startup | `src/main.tsx`, `pwa-updates.ts` | Mount React, initialize appearance and manage service worker updates |
 | Access control | `firestore.rules` | Verified-Google identity and matching-UID enforcement |
 | Deployment | `.github/workflows/deploy-pages.yml` | Verification, Firestore rules deployment, and GitHub Pages publication |
 
 Domain code must remain deterministic. Callers supply the current time and
 persist the returned state; the engine must not read clocks, browser storage,
 network state, or UI state itself.
+
+### Changing one feature
+
+- For a reading action, first test the transition in `domain/state.test.ts`.
+  Pass the displayed offset to `setPlannedCompletion`. Use
+  `completeNextAdditionalChapter` and `undoLastAdditionalChapter` only beyond
+  the assignment, with the expected count. Derive totals with
+  `plannedCompletedCount` and `extraCount`. Replaying a completed tap returns the same
+  state. App checks rollover before applying a tap and skips unchanged writes.
+- For presentation, edit the relevant view. Views take session snapshots and
+  callbacks. `useContinuation` runs in App so its open list and batch survive
+  navigation. Clear it on profile/date changes, goal edits and replacements.
+  History renders no mutation controls. Run the matching Playwright file
+  against a fresh build.
+- For persistence, trace the [lifecycle](#local-and-cloud-lifecycle) first.
+  Test backup, codec, database, reconciliation and rules together when
+  changing formats. Preserve old reads. The local journal shares the cloud
+  codec, even for guests. Keep the lazy import in App aligned with
+  `vite.qa.config.ts` and the synthetic account browser fixture.
+- For async account changes, pair new work with a stale-generation test in
+  `App.lifecycle.test.tsx` or a failed-open case in `App.startup.test.tsx`.
+  The render state is a snapshot. Event handlers read `stateRef` for rapid
+  taps. Check `isActiveProfile` after awaits before publishing results.
+  Keep scoped cleanup separate from updates to the visible account.
+
+### Mechanical checks
+
+`npm run check` runs the [architecture check](../scripts/architecture.mjs),
+strict TypeScript (including Playwright and rules tests) and Vitest on PRs
+and before deployment. `npm run graph` refreshes the diagram after intended
+changes. Review new edges as part of the code diff.
+
+- Domain imports only domain. Encoding and reconciliation import domain.
+  Data cannot import views. The database reads the build namespace from
+  `qa-preview.ts`. Firebase and Dexie belong only in their adapters.
+- App connects views to data. Load `./data/cloud.js` dynamically there so
+  QA can substitute the guest implementation. JSX belongs in the UI.
+- Production TypeScript imports, including type, re-export and lazy edges,
+  must be acyclic. Use literal imports. The check flags direct ambient
+  browser access and implicit clock reads in the domain. This syntax check
+  cannot prove purity or model runtime events. Add negative fixtures in
+  `scripts/architecture.test.mjs` when changing rules.
 
 ## State transition
 
@@ -168,7 +216,11 @@ Synchronization follows these rules:
   Established profiles remain available offline.
   Once an account document is known to exist, failed local adoption cleanup
   pauses edits with an explicit reload action. This keeps a retained marker
-  from silently suppressing later writes. A
+  from silently suppressing later writes. A reconnect retains the known
+  claim token across metadata read failures. If another tab has removed or
+  replaced it, pause for reload before treating guest data as account data.
+  Concurrent edits and simultaneous setup in several tabs still lack a
+  single transaction across the journal, profile and marker. A
   short-lived, token-checked localStorage intent is staged before the Google
   popup so a second tab can defer to the initiating tab. The token expires
   after ten minutes and carries neither reading data nor permission to copy it.

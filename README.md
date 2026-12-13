@@ -70,6 +70,12 @@ npm run check
 npm run dev
 ```
 
+`npm run check` validates production import boundaries and cycles, verifies
+the [dependency graph](docs/dependencies.md), type-checks source and tests,
+and runs Vitest. After a production import change, run `npm run graph` and
+review the diagram diff. See [where to make changes](docs/architecture.md#system-shape)
+and the [architectural audit](docs/architecture-audit.md).
+
 Before publishing a code change, also run the production build and browser
 suite:
 
