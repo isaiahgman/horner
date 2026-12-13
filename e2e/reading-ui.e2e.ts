@@ -55,7 +55,8 @@ test("history loads recent summaries first and mounts chapters only on demand", 
   const lastSummary = days.last().locator(":scope > summary");
   await lastSummary.locator(".history-toggle").click();
   await expect(days.locator(".chapter-row")).toHaveCount(10);
-  await expect(days.last().getByRole("checkbox").first()).toBeDisabled();
+  await expect(days.last().getByRole("checkbox")).toHaveCount(0);
+  await expect(days.last().getByRole("img")).toHaveCount(10);
   await lastSummary.press("Enter");
   await expect(days.locator(".chapter-row")).toHaveCount(0);
 });

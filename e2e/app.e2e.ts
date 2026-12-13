@@ -220,7 +220,10 @@ test("history keeps the original ten count separate from exact additional chapte
 
   await page.clock.setFixedTime(new Date(2026, 7, 16, 12, 0, 0));
   await page.getByRole("checkbox", { name: "Mark read: Genesis 1" }).click();
+  const rollover = page.getByText(/A new reading day has begun/);
+  await expect(rollover).toBeVisible();
   await page.getByRole("button", { name: "History" }).click();
+  await expect(rollover).toHaveCount(0);
 
   const historyCard = page.locator(".history-card").first();
   await expect(historyCard.getByText("1 of 10 completed · +2 more")).toBeVisible();
@@ -233,83 +236,40 @@ test("history keeps the original ten count separate from exact additional chapte
   await expect(historyCard.getByRole("link", {
     name: "Open additional Matthew 3 on ESV.org in a new tab",
   })).toBeVisible();
-  await expect(historyCard.getByRole("checkbox", {
-    name: "Mark additional chapter unread: Matthew 2",
-  })).toBeDisabled();
-  await expect(historyCard.getByRole("checkbox", {
-    name: "Mark additional chapter unread: Matthew 3",
-  })).toBeEnabled();
+  await expect(historyCard.getByRole("checkbox")).toHaveCount(0);
+  await expect(historyCard.getByRole("button")).toHaveCount(0);
+  for (const chapter of ["Matthew 1", "Matthew 2", "Matthew 3"]) {
+    await expect(historyCard.getByRole("img", { name: `Read: ${chapter}`, exact: true })).toBeVisible();
+  }
+  await historyCard.getByRole("img", { name: "Read: Matthew 3", exact: true }).click();
+  await page.getByRole("button", { name: "Today" }).click();
+  await expect(page.getByRole("checkbox", { name: "Mark read: Matthew 4" })).toBeEnabled();
 });
 
-test("history rejects a stale core correction across the reading-day boundary", async ({ page }) => {
-  await page.clock.install({ time: new Date(2026, 7, 15, 12, 0, 0) });
+test("past chapters stay read-only while today's progress is editable", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 7, 15, 12) });
   await openToday(page);
   await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
-
-  await page.clock.setFixedTime(new Date(2026, 7, 16, 12, 0, 0));
-  await page.getByRole("checkbox", { name: "Mark read: Genesis 1" }).click();
+  await page.clock.setFixedTime(new Date(2026, 7, 16, 12));
+  await page.reload();
+  await page.getByRole("checkbox", { name: "Mark read: Matthew 2" }).click();
   await page.getByRole("button", { name: "History" }).click();
-  const originalCard = page.locator(".history-card").first();
-  await originalCard.locator("summary").first().click();
 
-  await page.clock.setFixedTime(new Date(2026, 7, 17, 12, 0, 0));
-  await originalCard.getByRole("checkbox", { name: "Mark unread: Matthew 1" }).click();
-  await expect(page.getByText(
-    "A new reading day has begun. History refreshed; your tap was not applied. Review the latest day and try again.",
-  )).toBeVisible();
-  await expect(page.locator(".history-card")).toHaveCount(2);
+  const day = page.locator(".history-card").first();
+  await day.locator("summary").first().click();
+  await expect(day.getByRole("checkbox")).toHaveCount(0);
+  await day.getByRole("img", { name: "Read: Matthew 1", exact: true }).click();
+  await day.getByRole("img", { name: "Unread: Genesis 1", exact: true }).click();
+  await expect(day.getByText("1 of 10 completed")).toBeVisible();
+  await expect(day.getByRole("link", { name: /Open Matthew 1 / })).toBeVisible();
 
-  const preservedCard = page.locator(".history-card").nth(1);
-  const preservedCore = preservedCard.getByRole("checkbox", {
-    name: "Mark unread: Matthew 1",
-  });
-  if (!await preservedCore.isVisible()) {
-    await preservedCard.locator("summary").first().click();
-  }
-  await expect(preservedCore).toBeVisible();
-});
-
-test("history rejects a stale additional correction across the reading-day boundary", async ({ page }) => {
-  await page.clock.install({ time: new Date(2026, 7, 15, 12, 0, 0) });
-  await openToday(page);
-  await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
-  await page.getByRole("button", { name: "Read more from Gospels" }).click();
-  for (const chapter of ["Matthew 2", "Matthew 3"]) {
-    await page.getByRole("checkbox", {
-      name: `Mark additional chapter read: ${chapter}`,
-    }).click();
-  }
-
-  await page.clock.setFixedTime(new Date(2026, 7, 16, 12, 0, 0));
-  await page.getByRole("checkbox", { name: "Mark read: Genesis 1" }).click();
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 2" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Mark read: Genesis 1" })).toBeEnabled();
   await page.getByRole("button", { name: "History" }).click();
-  const originalCard = page.locator(".history-card").first();
-  await originalCard.locator("summary").first().click();
-  await originalCard.locator(".history-additional-group > summary").click();
-
-  await page.clock.setFixedTime(new Date(2026, 7, 17, 12, 0, 0));
-  await originalCard.getByRole("checkbox", {
-    name: "Mark additional chapter unread: Matthew 3",
-  }).click();
-  await expect(page.getByText(
-    "A new reading day has begun. History refreshed; your tap was not applied. Review the latest day and try again.",
-  )).toBeVisible();
-  await expect(page.locator(".history-card")).toHaveCount(2);
-
-  const preservedCard = page.locator(".history-card").nth(1);
-  const preservedExtra = preservedCard.getByRole("checkbox", {
-    name: "Mark additional chapter unread: Matthew 3",
-  });
-  if (!await preservedExtra.isVisible()) {
-    if (await preservedCard.getAttribute("open") === null) {
-      await preservedCard.locator("summary").first().click();
-    }
-    const additionalGroup = preservedCard.locator(".history-additional-group");
-    if (await additionalGroup.getAttribute("open") === null) {
-      await additionalGroup.locator("summary").click();
-    }
-  }
-  await expect(preservedExtra).toBeVisible();
+  await day.locator("summary").first().click();
+  await expect(day.getByRole("img", { name: "Read: Matthew 1", exact: true })).toBeVisible();
+  await expect(day.getByRole("img", { name: "Unread: Genesis 1", exact: true })).toBeVisible();
 });
 
 test.describe("portable backup recovery", () => {
@@ -402,9 +362,9 @@ test.describe("portable backup recovery", () => {
       const historyCard = restoredPage.locator(".history-card");
       await expect(historyCard).toHaveCount(1);
       await historyCard.locator("summary").first().click();
-      await expect(historyCard.getByRole("checkbox", { name: "Mark unread: Matthew 1" })).toBeVisible();
+      await expect(historyCard.getByRole("img", { name: "Read: Matthew 1", exact: true })).toBeVisible();
       await historyCard.locator(".history-additional-group summary").click();
-      await expect(historyCard.getByRole("checkbox", { name: "Mark additional chapter unread: Matthew 2" })).toBeVisible();
+      await expect(historyCard.getByRole("img", { name: "Read: Matthew 2", exact: true })).toBeVisible();
       await restoredPage.getByRole("button", { name: "Settings" }).click();
       await expect(restoredPage.getByLabel("Reading day begins")).toHaveValue("6");
       const restoredDownloadPromise = restoredPage.waitForEvent("download");
