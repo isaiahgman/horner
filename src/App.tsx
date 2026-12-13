@@ -11,6 +11,7 @@ import {
   clearExplicitSignInIntent,
   clearPendingGuestAdoption,
   commitReadingReplacement,
+  createGuestIfAbsent,
   claimLegacyReadingState,
   GUEST_READING_STATE_SCOPE,
   loadReadingState,
@@ -598,6 +599,7 @@ export function App() {
   const [reloadRequired, setReloadRequired] = useState<"conflict" | "setup">();
   const [account, setAccount] = useState<User | null>();
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
+  const [setupPending, setSetupPending] = useState(false);
   const [welcome, setWelcome] = useState(false);
   const [includeGuest, setIncludeGuest] = useState(false);
   const [reconciling, setReconciling] = useState(true);
@@ -733,6 +735,7 @@ export function App() {
       return false;
     }
     clearPendingGuestAdoptionGuard(scope, candidate.claimToken);
+    setSetupPending(false);
     return true;
   };
 
@@ -811,6 +814,7 @@ export function App() {
   };
 
   const rolloverLocalState = (queueCloudSave = true) => {
+    if (pendingGuestAdoptionRef.current?.claimToken) return;
     const current = stateRef.current;
     if (!current) return;
     const next = rolloverIfNeeded(current, new Date());
@@ -851,16 +855,9 @@ export function App() {
     const operation = (async () => {
       try {
         const cloud = await withCloudTimeout(loadCloudModule());
-        if (
-          generation === authGenerationRef.current
-          && accountRef.current?.uid === userId
-          && storageScopeRef.current === requestedScope
-        ) {
-          pendingGuestAdoptionRef.current = {
-            scope: requestedScope,
-            claimToken: null,
-          };
-        }
+        if (!isActiveProfile(profile)) return;
+        const previousClaim = pendingGuestAdoptionRef.current?.claimToken;
+        pendingGuestAdoptionRef.current = { scope: requestedScope, claimToken: previousClaim ?? null };
         const guestCandidate = await readPendingGuestAdoption(requestedScope);
         if (
           !mountedRef.current
@@ -868,9 +865,16 @@ export function App() {
           || accountRef.current?.uid !== userId
           || storageScopeRef.current !== requestedScope
         ) return;
+        // Another tab may have finished setup while this tab was offline.
+        // Its scoped profile must be reopened before comparing revisions.
+        if (previousClaim && previousClaim !== guestCandidate?.claimToken) {
+          requireCloudReview("setup");
+          return;
+        }
         pendingGuestAdoptionRef.current = guestCandidate
           ? { scope: requestedScope, claimToken: guestCandidate.claimToken }
           : undefined;
+        setSetupPending(Boolean(guestCandidate));
         try {
           await withCloudTimeout(cloud.waitForCloudWrites());
         } catch (error) {
@@ -1031,6 +1035,7 @@ export function App() {
     setState(undefined);
     setIncludeGuest(false);
     setWelcome(false);
+    setSetupPending(false);
     setProfileOpenError("");
   };
 
@@ -1103,7 +1108,6 @@ export function App() {
     try {
       let current: ReadingState | undefined;
       let guestCandidate: PendingGuestAdoption | undefined;
-      let storageReadSucceeded = false;
       try {
         const selected = await choice;
         // Give the tab with the popup time to stage its chosen plan first.
@@ -1125,19 +1129,21 @@ export function App() {
           }
         }
         guestCandidate = await readPendingGuestAdoption(scope);
-        if (!current && !guestCandidate && (choice || explicitSignInIntentToken)) {
+        if (!current && !guestCandidate) {
           if (generation !== authGenerationRef.current) return;
           // A second tab cannot seed a blank document ahead of the popup.
-          if (selected?.uid !== user.uid) {
+          if ((choice || explicitSignInIntentToken) && selected?.uid !== user.uid) {
             setProfileOpenError("Account setup is still pending. Finish signing in and retry to open your plan.");
             return;
           }
-          guestCandidate = await stagePendingGuestAdoption(scope, selected.initial);
-          current = guestCandidate.state;
-        } else if (!current && guestCandidate) {
-          current = guestCandidate.state;
+          // Firebase can restore a session after this device's profile was
+          // cleared. A missing local record never proves the account is new.
+          guestCandidate = await stagePendingGuestAdoption(
+            scope, selected?.initial ?? createInitialState(new Date()),
+          );
         }
-        storageReadSucceeded = true;
+        current ??= guestCandidate?.state;
+        if (!current) throw new Error("Missing account profile");
       } catch {
         if (generation === authGenerationRef.current) {
           setProfileOpenError("Saved progress for this account could not be opened. Nothing has been replaced or uploaded. Retry opening it before making changes.");
@@ -1151,33 +1157,16 @@ export function App() {
         || storageScopeRef.current !== scope
       ) return;
 
-      if (storageReadSucceeded) {
-        pendingGuestAdoptionRef.current = guestCandidate
-          ? { scope, claimToken: guestCandidate.claimToken }
-          : undefined;
-        if (explicitSignInIntentToken) {
-          clearExplicitSignInIntent(explicitSignInIntentToken);
-        }
-      }
+      pendingGuestAdoptionRef.current = guestCandidate
+        ? { scope, claimToken: guestCandidate.claimToken }
+        : undefined;
+      setSetupPending(Boolean(guestCandidate));
+      if (explicitSignInIntentToken) clearExplicitSignInIntent(explicitSignInIntentToken);
 
-      current ??= createInitialState(new Date());
+      // The setup record already persists the candidate. Only reconciliation
+      // can promote it to account state after the server has been checked.
       stateRef.current = current;
       setState(current);
-      try {
-        await replaceReadingState(scope, current);
-        if (generation === authGenerationRef.current) setStorageError("");
-      } catch {
-        if (generation === authGenerationRef.current) {
-          setStorageError("This account's progress could not be saved on this device. Keep cloud protection on or export a backup.");
-        }
-      }
-      if (
-        !mountedRef.current
-        || generation !== authGenerationRef.current
-        || accountRef.current?.uid !== user.uid
-        || storageScopeRef.current !== scope
-      ) return;
-
       await requestCloudReconciliation(user);
     } finally {
       finishProfileTransition();
@@ -1544,6 +1533,7 @@ export function App() {
       if (!isActiveProfile(profile)) return;
       stateRef.current = imported;
       setState(imported);
+      setIncludeGuest(false);
       clearContinuation();
       setStorageError("");
       submitCloudSave(imported);
@@ -1573,6 +1563,7 @@ export function App() {
       if (!isActiveProfile(profile)) return;
       stateRef.current = fresh;
       setState(fresh);
+      setIncludeGuest(false);
       clearContinuation();
       setStorageError("");
       submitCloudSave(fresh);
@@ -1589,6 +1580,9 @@ export function App() {
   const signIn = async (selectedGoal: number, transferGuest = false) => {
     if (isQaPreview) return;
     if (authActionRef.current || reconcilingRef.current) return;
+    const profile = captureActiveProfile();
+    const guest = transferGuest && profile.scope === GUEST_READING_STATE_SCOPE ? stateRef.current : undefined;
+    setIncludeGuest(false);
     authActionRef.current = "sign-in";
     lockInteractions();
     let explicitIntentToken: string | undefined;
@@ -1596,11 +1590,11 @@ export function App() {
       setMessage("");
       setSyncStatus("syncing");
       const cloud = await withCloudTimeout(loadCloudModule());
+      if (!isActiveProfile(profile)) return;
       explicitIntentToken = stageExplicitSignInIntent()?.token;
-      const initial = transferGuest && stateRef.current
-        ? stateRef.current
-        : createInitialState(new Date(), { rolloverHour: DEFAULT_ROLLOVER_HOUR, dailyGoal: selectedGoal });
-      setIncludeGuest(false);
+      const initial = guest ?? createInitialState(new Date(), {
+        rolloverHour: DEFAULT_ROLLOVER_HOUR, dailyGoal: selectedGoal,
+      });
       const popup = Promise.resolve().then(() => cloud.signInToCloud());
       const choice = popup.then((user) => ({ uid: user.uid, initial }), () => null);
       signInChoiceRef.current = choice;
@@ -1665,26 +1659,66 @@ export function App() {
     }
   };
 
+  if (setupPending && account && !reloadRequired) {
+    return (
+      <main className="loading">
+        <section className="setting-card cloud-card setup-card">
+          <h1>{reconciling ? "Opening your plan…" : "Finish opening your plan"}</h1>
+          <p role="status">{reconciling
+            ? "Checking for saved reading progress."
+            : storageError || "We couldn’t check for saved reading progress. Retry when you’re online or sign out to read as a guest."}</p>
+          {!reconciling && (
+            <>
+              <button className="primary-button" type="button" onClick={() => void requestCloudReconciliation()}>Retry cloud</button>
+              <button type="button" onClick={signOut}>Sign out</button>
+            </>
+          )}
+        </section>
+      </main>
+    );
+  }
+
+  const startGuest = async (selectedGoal: number) => {
+    if (reconcilingRef.current || accountRef.current) return;
+    const profile = captureActiveProfile();
+    lockInteractions();
+    setMessage("");
+    try {
+      const initial = createInitialState(new Date(), {
+        rolloverHour: DEFAULT_ROLLOVER_HOUR,
+        dailyGoal: selectedGoal,
+      });
+      const created = await createGuestIfAbsent(initial);
+      if (!isActiveProfile(profile)) return;
+      if (created) {
+        stateRef.current = initial;
+        setState(initial);
+        setWelcome(false);
+      } else {
+        await activateGuestProfile(profile.generation);
+        if (!isActiveProfile(profile)) return;
+        setConfirmation("Opened the plan already started on this device.");
+      }
+      navigate("today");
+    } catch {
+      if (isActiveProfile(profile)) setMessage("Couldn’t save a plan on this device. Check your browser storage and try again.");
+    } finally {
+      unlockInteractions();
+    }
+  };
+
   if (welcome && !account) {
     return (
       <div className="app-shell">
         <PlanPicker
           busy={reconciling}
-          onStart={(selectedGoal) => {
-            if (reconcilingRef.current || accountRef.current) return;
-            persistState(createInitialState(new Date(), {
-              rolloverHour: DEFAULT_ROLLOVER_HOUR,
-              dailyGoal: selectedGoal,
-            }));
-            setWelcome(false);
-            navigate("today");
-          }}
+          message={notice?.kind === "message" ? notice.text : ""}
+          onStart={startGuest}
           onSignIn={(selectedGoal) => {
             navigate("today");
             void signIn(selectedGoal);
           }}
         />
-        {notice?.kind === "message" && <p role="alert">{notice.text}</p>}
       </div>
     );
   }

@@ -130,3 +130,24 @@ test("the v3 upgrade isolates old clients while retaining every scoped record", 
   await page.reload();
   await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1" })).toBeVisible();
 });
+
+test("a stale welcome tab reopens the plan already started in another tab", async ({ page, context }) => {
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await tab.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(tab.getByRole("button", { name: "Start reading" })).toBeEnabled();
+  }
+
+  await page.getByRole("button", { name: "2", exact: true }).click();
+  await page.getByRole("button", { name: "Start reading" }).click();
+  await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
+  await expect.poll(() => readGuestRecord(page)).toMatchObject({
+    state: { settings: { dailyGoal: 2 }, activeSession: { completedCounts: { gospels: 1 } } },
+  });
+  await other.getByRole("button", { name: "Start reading" }).click();
+  await expect(other.getByRole("checkbox")).toHaveCount(2);
+  await expect(other.getByRole("checkbox").first()).toBeChecked();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("checkbox")).toHaveCount(2);
+  await expect(page.getByRole("checkbox").first()).toBeChecked();
+});

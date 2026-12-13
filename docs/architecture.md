@@ -63,13 +63,21 @@ why reopening after several days creates one session rather than a chain of
 empty missed sessions. No nightly batch job is needed or desired.
 
 Each session fixes ten base chapter IDs, a goal and a zero-based starting
-list. The default goal is 10 and the permitted range is 1–100. The number
+list. The default goal is 10 and the permitted range is 1–30. The number
 of chapters scheduled per list is the quotient of division by ten, plus one
 for each list within the rotating remainder. Each day with any completions
 moves the start by that remainder. The stored completion count includes all
 planned and optional chapters in one contiguous sequence. This lets History
 and backup restore reconstruct every original assignment, including days
 before a change of pace.
+
+An early release permitted up to 100. Valid saved settings and active goals
+from 31 through 100 open at 30. Counts are unchanged, with chapters beyond
+the third in a list appearing as extras. History retains each archived goal.
+The same normalization applies to device records, journals, cloud reads and
+JSON imports. Loading never increases a revision merely to reduce a goal.
+The next edit or rollover saves the capped values. Firestore requires each
+new or updated active and preferred goal to be in the 1–30 range.
 
 ## Local and cloud lifecycle
 
@@ -97,6 +105,10 @@ preserves the existing record, shows a retry/reload screen, and withholds readin
 and settings controls until the profile can be opened. It does not replace an
 unreadable local copy with Day 1 or potentially older cloud progress. A genuinely
 missing local record still follows normal new-profile/cloud-recovery startup.
+
+On Start, a single IndexedDB transaction checks the guest record and local
+recovery journal before creating a profile. A stale welcome tab reopens the
+existing profile, leaving its reading and settings intact.
 
 IndexedDB version 3 copies every key to `appStateV3` in one upgrade
 transaction. Old keys become unsupported-version markers in `appState`.
@@ -146,13 +158,14 @@ Synchronization follows these rules:
   plan on the welcome screen. From Settings, the default for a new account
   is a fresh ten-chapter plan. Transferring the browser's guest profile needs
   separate opt-in bound to the actual UID returned by the initiating popup.
-  A UID-scoped pending record preserves
-  that intent across an outage or reload. The first cloud write is a
-  create-if-absent transaction, so a concurrently created remote profile wins;
-  the pending record is cleared only after a committed create or after an
-  existing remote copy has been selected and stored locally. Ordinary cloud
-  writes are suppressed while this marker exists; local reading remains
-  available, and reconciliation uses the latest scoped device revision.
+  A UID-scoped pending record preserves that choice across an outage or
+  reload. The same guard covers a restored Firebase login with no local
+  profile. During first setup, the reader can retry a failed check or sign
+  out to use the guest profile. Editing and exporting this account wait
+  for the server check. The first write uses a create-if-absent transaction.
+  A concurrently created document wins. Clear the pending record only after
+  a committed create or after saving an existing remote copy locally.
+  Established profiles remain available offline.
   Once an account document is known to exist, failed local adoption cleanup
   pauses edits with an explicit reload action. This keeps a retained marker
   from silently suppressing later writes. A
@@ -211,7 +224,8 @@ requirement, introduce operation-level merging and dedicated concurrency tests.
   local guest and UID records. Clearing those records can lose unsynced changes.
 - [UID-based rules](https://firebase.google.com/docs/rules/rules-and-auth)
   and [transactions](https://firebase.google.com/docs/firestore/manage-data/transactions)
-  protect per-reader documents and creation. The Firebase project administrator
+  protect per-reader documents and creation. The [Firebase security checklist](https://firebase.google.com/support/guides/security-checklist)
+  covers additional steps. The Firebase project administrator
   should separately review OAuth domains and providers, IAM, service accounts,
   API key restrictions, and App Check metrics before considering enforcement.
   The emulator cannot establish live console configuration or account counts.

@@ -9,6 +9,7 @@ import {
 import {
   CURRENT_SCHEMA_VERSION,
   DEFAULT_DAILY_GOAL,
+  LEGACY_MAX_DAILY_GOAL,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   MAX_DAILY_GOAL,
   MAX_READING_HISTORY_SESSIONS,
@@ -73,18 +74,21 @@ function hasExactListKeys(value: Record<string, unknown>): boolean {
   );
 }
 
-function normalizeGoal(value: unknown, description: string): number {
+function normalizeGoal(value: unknown, description: string, limit: number): number {
   if (value === undefined) return DEFAULT_DAILY_GOAL;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > MAX_DAILY_GOAL) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > LEGACY_MAX_DAILY_GOAL) {
     throw new Error(`${description} has an invalid daily goal`);
   }
-  return value;
+  // Earlier schema 3 profiles could plan up to 100. Keep archived goals
+  // intact, but cap today's plan and future settings without losing any reads.
+  return Math.min(value, limit);
 }
 
 function normalizeSession(
   value: unknown,
   description: string,
   schemaVersion: BackupVersion,
+  goalLimit: number,
 ): ReadingSession {
   if (!isRecord(value) || !isRealDateKey(value.readingDate)) {
     throw new Error(`${description} has an invalid reading date`);
@@ -92,7 +96,7 @@ function normalizeSession(
   if (schemaVersion !== CURRENT_SCHEMA_VERSION && (value.goal !== undefined || value.startList !== undefined)) {
     throw new Error(`${description} has a reading plan unsupported by its schema version`);
   }
-  const goal = normalizeGoal(value.goal, description);
+  const goal = normalizeGoal(value.goal, description, goalLimit);
   const { startList = 0 } = value;
   if (
     typeof startList !== "number" || !Number.isSafeInteger(startList) ||
@@ -216,7 +220,7 @@ function normalizeSettings(value: unknown, schemaVersion: BackupVersion): Readin
   }
 
   const preferredBibleUrl = normalizePreferredBibleUrl(value.preferredBibleUrl);
-  const dailyGoal = normalizeGoal(value.dailyGoal, "The backup");
+  const dailyGoal = normalizeGoal(value.dailyGoal, "The backup", MAX_DAILY_GOAL);
   return {
     rolloverHour: Number(rolloverHour),
     ...(preferredBibleUrl === undefined ? {} : { preferredBibleUrl }),
@@ -277,6 +281,7 @@ export function normalizeReadingState(value: unknown): ReadingState {
     value.activeSession,
     "The active session",
     schemaVersion,
+    MAX_DAILY_GOAL,
   );
   if (!Array.isArray(value.history)) throw new Error("Backup history is invalid");
   if (value.history.length > MAX_BACKUP_HISTORY_SESSIONS) {
@@ -286,7 +291,7 @@ export function normalizeReadingState(value: unknown): ReadingState {
   }
   // IndexedDB can preserve sparse arrays. Validate even a missing entry.
   const history = Array.from(value.history, (session, index) =>
-    normalizeSession(session, `History session ${index + 1}`, schemaVersion),
+    normalizeSession(session, `History session ${index + 1}`, schemaVersion, LEGACY_MAX_DAILY_GOAL),
   );
 
   for (const listId of LIST_IDS) {

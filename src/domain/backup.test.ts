@@ -12,8 +12,11 @@ import {
   createInitialState,
   createSession,
   CURRENT_SCHEMA_VERSION,
+  extraCount,
+  LEGACY_MAX_DAILY_GOAL,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   MAX_DAILY_GOAL,
+  plannedCompletedCount,
   rolloverIfNeeded,
   setCompletion,
   setReadingSettings,
@@ -187,11 +190,51 @@ describe("backup validation", () => {
     expect(parseBackupJson(serializeBackup(next), AUGUST_5)).toStrictEqual(next);
   });
 
-  it.each([0, -1, 1.5, MAX_DAILY_GOAL + 1, "3", null])("rejects invalid goal %j", (goal) => {
+  it("caps older schema 3 plans without losing reads, previous goals, or revision", () => {
+    let read = setCompletion(createInitialState(AUGUST_3), "gospels", true);
+    for (let i = 1; i < 12; i++) read = completeNextAdditionalChapter(read, "gospels");
+    const backup = mutableBackup(rolloverIfNeeded(read, AUGUST_4));
+    backup.history[0]!.goal = 100;
+    backup.activeSession.goal = 31;
+    backup.activeSession.startList = 9;
+    backup.activeSession.completedCounts.acts = 5;
+    backup.settings.dailyGoal = 100;
+    const expected = {
+      ...backup,
+      activeSession: { ...backup.activeSession, goal: 30 },
+      settings: { ...backup.settings, dailyGoal: 30 },
+    };
+    for (const restored of [normalizeReadingState(backup), parseValue(backup)]) {
+      expect(restored).toStrictEqual(expected);
+      expect(plannedCompletedCount(restored.history[0]!)).toBe(10);
+      expect(extraCount(restored.history[0]!)).toBe(2);
+      expect(plannedCompletedCount(restored.activeSession)).toBe(3);
+      expect(extraCount(restored.activeSession)).toBe(2);
+      expect(rolloverIfNeeded(restored, AUGUST_5).activeSession.chapters.acts).toBe("acts:6");
+      expect(parseBackupJson(serializeBackup(restored), AUGUST_5)).toStrictEqual(restored);
+    }
+  });
+
+  it.each([[100, 4, 30, 4], [4, 31, 4, 30]])(
+    "caps an active goal of %i independently of a pending goal of %i",
+    (active, pending, expectedActive, expectedPending) => {
+      const backup = mutableBackup(setCompletion(createInitialState(AUGUST_3), "gospels", true));
+      backup.activeSession.goal = active;
+      backup.settings.dailyGoal = pending;
+      const restored = parseValue(backup);
+      expect(restored.activeSession.goal).toBe(expectedActive);
+      expect(restored.settings.dailyGoal).toBe(expectedPending);
+    },
+  );
+
+  it.each([0, -1, 1.5, 30.5, LEGACY_MAX_DAILY_GOAL + 1, "3", null])("rejects invalid goal %j", (goal) => {
     const backup = mutableBackup(stateWithTwoHistorySessions());
     backup.settings.dailyGoal = goal;
     expect(() => parseValue(backup)).toThrow(/invalid daily goal/);
     delete backup.settings.dailyGoal;
+    backup.activeSession.goal = goal;
+    expect(() => parseValue(backup)).toThrow(/active session has an invalid daily goal/);
+    delete backup.activeSession.goal;
     backup.history[0]!.goal = goal;
     expect(() => parseValue(backup)).toThrow(/History session 1 has an invalid daily goal/);
   });

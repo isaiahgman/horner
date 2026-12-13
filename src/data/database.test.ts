@@ -80,6 +80,7 @@ import {
   clearExplicitSignInIntent,
   clearPendingGuestAdoption,
   commitReadingReplacement,
+  createGuestIfAbsent,
   EXPLICIT_SIGN_IN_INTENT_TTL_MS,
   GUEST_READING_STATE_SCOPE,
   loadReadingState,
@@ -210,6 +211,26 @@ beforeEach(() => {
     },
     localStorage,
     setTimeout: globalThis.setTimeout.bind(globalThis),
+  });
+});
+
+describe("first guest reading", () => {
+  it("opens only the first plan and leaves a later session untouched", async () => {
+    const initial = setDailyGoal(stateAt(0), 2);
+    expect(await createGuestIfAbsent(initial)).toBe(true);
+    const saved = setCompletion(initial, "gospels", true);
+    await saveReadingState(GUEST_READING_STATE_SCOPE, saved);
+    expect(await createGuestIfAbsent(stateAt(0))).toBe(false);
+    expect(await loadReadingState(GUEST_READING_STATE_SCOPE)).toEqual(saved);
+  });
+
+  it("defers to a recoverable journal and never treats a failed read as an empty guest", async () => {
+    dexieMock.failNextRead = true;
+    await expect(createGuestIfAbsent(stateAt(0))).rejects.toThrow("simulated read failure");
+    expect(dexieMock.records.size).toBe(0);
+    localStorage.setItem(GUEST_PENDING_STATE_KEY, JSON.stringify(encodeCloudCurrent(stateAt(2))));
+    expect(await createGuestIfAbsent(stateAt(0))).toBe(false);
+    expect(await loadReadingState(GUEST_READING_STATE_SCOPE)).toEqual(stateAt(2));
   });
 });
 

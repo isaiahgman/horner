@@ -44,6 +44,7 @@ export async function signOutOfCloud() {
 export async function waitForCloudWrites() {}
 export async function loadCloudState(uid) {
   checkUser(uid);
+  if (sessionStorage.getItem("fail-cloud-read")) throw {code: "unavailable"};
   const state = current(uid);
   if (sessionStorage.getItem("hold-cloud")) {
     sessionStorage.setItem("cloud-waiting", "yes");
