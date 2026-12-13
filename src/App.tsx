@@ -427,12 +427,7 @@ export function App() {
         const previousClaim = pendingGuestAdoptionRef.current?.claimToken;
         pendingGuestAdoptionRef.current = { scope: requestedScope, claimToken: previousClaim ?? null };
         const guestCandidate = await readPendingGuestAdoption(requestedScope);
-        if (
-          !mountedRef.current
-          || generation !== authGenerationRef.current
-          || accountRef.current?.uid !== userId
-          || storageScopeRef.current !== requestedScope
-        ) return;
+        if (!isActiveProfile(profile)) return;
         // Another tab may have finished setup while this tab was offline.
         // Its scoped profile must be reopened before comparing revisions.
         if (previousClaim && previousClaim !== guestCandidate?.claimToken) {
@@ -451,12 +446,7 @@ export function App() {
           // server copy. Reconciliation below decides which state survives.
         }
         const loaded = await withCloudTimeout(cloud.loadCloudState(userId));
-        if (
-          !mountedRef.current ||
-          generation !== authGenerationRef.current ||
-          accountRef.current?.uid !== userId ||
-          storageScopeRef.current !== requestedScope
-        ) return;
+        if (!isActiveProfile(profile)) return;
 
         const local = stateRef.current;
         if (!local) return;
@@ -475,15 +465,9 @@ export function App() {
         try {
           await replaceReadingState(requestedScope, resolved.state);
           savedLocally = true;
-          if (
-            generation === authGenerationRef.current
-            && storageScopeRef.current === requestedScope
-          ) setStorageError("");
+          if (isActiveProfile(profile)) setStorageError("");
         } catch {
-          if (
-            generation === authGenerationRef.current
-            && storageScopeRef.current === requestedScope
-          ) {
+          if (isActiveProfile(profile)) {
             setStorageError("Cloud progress opened, but this device could not save its local copy. Export a backup before closing.");
           }
         }
@@ -513,12 +497,7 @@ export function App() {
           // guest-adoption marker can be removed.
           const appeared = await withCloudTimeout(cloud.loadCloudState(userId));
           if (!appeared) throw new Error("Cloud profile changed during creation");
-          if (
-            !mountedRef.current
-            || generation !== authGenerationRef.current
-            || accountRef.current?.uid !== userId
-            || storageScopeRef.current !== requestedScope
-          ) return;
+          if (!isActiveProfile(profile)) return;
 
           const remoteResolved = resolveLoadedCloudState(resolved.state, appeared, policy);
           stateRef.current = remoteResolved.state;
@@ -533,12 +512,7 @@ export function App() {
         if (resolved.upload) submitCloudSave(resolved.state);
         else setSyncStatus("saved");
       } catch (error) {
-        if (
-          !mountedRef.current ||
-          generation !== authGenerationRef.current ||
-          accountRef.current?.uid !== userId ||
-          storageScopeRef.current !== requestedScope
-        ) return;
+        if (!isActiveProfile(profile)) return;
         if (isCloudDataError(error)) {
           cloudDataErrorRef.current = true;
           setSyncStatus("error");

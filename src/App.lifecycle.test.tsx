@@ -6,6 +6,49 @@ import {
 } from "../tests/app-harness.js";
 
 describe("account changes during guest-adoption reconciliation", () => {
+  it.each(["cleared", "replaced", "unchanged"])(
+    "rechecks the original guest claim on reconnect when another tab left it %s",
+    async (marker) => {
+      const base = createInitialState(NOW);
+      const guest = setCompletion(setCompletion(base, "gospels", true), "acts", true);
+      const remote = setCompletion(base, "wisdom", true);
+      const pending = { state: guest, claimToken: "a".repeat(32) };
+      harness.load.mockResolvedValue(guest);
+      harness.readAdoption.mockResolvedValue(pending);
+      harness.loadCloud.mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValue({ state: remote, needsMigration: false });
+
+      const changeAccount = await mountApp();
+      changeAccount(USER_A);
+      const offline = { initial: "local", value: "offline" };
+      await vi.waitFor(() => expect(harness.stateUpdates).toContainEqual(offline));
+      harness.replace.mockClear();
+
+      // A transient metadata read failure must not erase the original claim.
+      harness.stateUpdates.length = 0;
+      harness.readAdoption.mockRejectedValueOnce(new Error("metadata unavailable"));
+      window.dispatchEvent(new Event("focus"));
+      await vi.waitFor(() => expect(harness.stateUpdates).toContainEqual(offline));
+
+      if (marker === "cleared") harness.readAdoption.mockResolvedValue(undefined);
+      if (marker === "replaced") {
+        harness.readAdoption.mockResolvedValue({ ...pending, claimToken: "b".repeat(32) });
+      }
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(harness.saveCloud).not.toHaveBeenCalled();
+      expect(harness.createCloud).not.toHaveBeenCalled();
+      if (marker === "unchanged") {
+        expect(harness.replace).toHaveBeenCalledExactlyOnceWith(SCOPE_A, remote);
+        expect(harness.clearAdoption).toHaveBeenCalledExactlyOnceWith(SCOPE_A, pending.claimToken);
+      } else {
+        expect(harness.replace).not.toHaveBeenCalled();
+        expect(harness.clearAdoption).not.toHaveBeenCalled();
+        expect(harness.stateUpdates).toContainEqual({ initial: undefined, value: "setup" });
+      }
+    },
+  );
+
   const cases = (["recovery write", "adoption cleanup"] as const).flatMap((pauseAt) =>
     (["unchanged", "new account", "sign-out", "new generation", "unmount"] as const)
       .map((transition) => ({ pauseAt, transition })),
