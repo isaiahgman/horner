@@ -10,6 +10,7 @@ graph LR
   m_HistoryView_tsx["HistoryView.tsx"]
   m_PlanPicker_tsx["PlanPicker.tsx"]
   m_ReadingRows_tsx["ReadingRows.tsx"]
+  m_RecoveryView_tsx["RecoveryView.tsx"]
   m_StoragePreference_tsx["StoragePreference.tsx"]
   m_TodayView_tsx["TodayView.tsx"]
   m_WelcomeAppearance_tsx["WelcomeAppearance.tsx"]
@@ -32,6 +33,7 @@ graph LR
   m_reading_format_ts["reading-format.ts"]
   m_App_tsx --> m_HistoryView_tsx
   m_App_tsx --> m_PlanPicker_tsx
+  m_App_tsx --> m_RecoveryView_tsx
   m_App_tsx --> m_StoragePreference_tsx
   m_App_tsx --> m_TodayView_tsx
   m_App_tsx --> m_appearance_ts
@@ -58,6 +60,9 @@ graph LR
   m_ReadingRows_tsx --> m_domain_bible_links_ts
   m_ReadingRows_tsx --> m_domain_lists_ts
   m_ReadingRows_tsx --> m_domain_state_ts
+  m_RecoveryView_tsx --> m_domain_lists_ts
+  m_RecoveryView_tsx --> m_domain_state_ts
+  m_RecoveryView_tsx --> m_reading_format_ts
   m_TodayView_tsx --> m_Engraving_tsx
   m_TodayView_tsx --> m_ReadingRows_tsx
   m_TodayView_tsx --> m_domain_lists_ts

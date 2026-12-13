@@ -13,18 +13,22 @@ import {
   commitReadingReplacement,
   createGuestIfAbsent,
   claimLegacyReadingState,
+  deleteRecoveredCopy,
   DeviceConflictError,
+  DeviceRecoveryRequired,
   GUEST_READING_STATE_SCOPE,
   loadReadingState,
   readExplicitSignInIntent,
   readPendingGuestAdoption,
   readLegacyReadingState,
+  readRecoveredCopies,
   replaceReadingState,
   saveReadingState,
   stageExplicitSignInIntent,
   stagePendingGuestAdoption,
   userReadingStateScope,
   type PendingGuestAdoption,
+  type RecoveredCopy,
   type ReadingStateScope,
   type UserReadingStateScope,
 } from "./data/database.js";
@@ -55,6 +59,7 @@ import { TodayView, useContinuation } from "./TodayView.js";
 import { formatDate, formatHour } from "./reading-format.js";
 import { PlanPicker, GoalPreference } from "./PlanPicker.js";
 import { HistoryView } from "./HistoryView.js";
+import { RecoveredCopies, RecoveryView } from "./RecoveryView.js";
 import { StoragePreference } from "./StoragePreference.js";
 import { AppearanceSlider } from "./AppearanceSlider.js";
 import { saveAppearance, type Appearance } from "./appearance.js";
@@ -179,6 +184,8 @@ export function App() {
   const [reconciling, setReconciling] = useState(true);
   const [storageError, setStorageError] = useState("");
   const [profileOpenError, setProfileOpenError] = useState("");
+  const [recovery, setRecovery] = useState<DeviceRecoveryRequired>();
+  const [copies, setCopies] = useState<readonly RecoveredCopy[]>([]);
   const continuation = useContinuation();
   const stateRef = useRef<ReadingState | undefined>(undefined);
   const accountRef = useRef<CloudAccount | null>(null);
@@ -566,6 +573,8 @@ export function App() {
     setWelcome(false);
     setSetupPending(false);
     setProfileOpenError("");
+    setRecovery(undefined);
+    setCopies([]);
   };
 
   const finishProfileTransition = () => {
@@ -586,8 +595,9 @@ export function App() {
       let stored: ReadingState | undefined;
       try {
         stored = await loadReadingState(GUEST_READING_STATE_SCOPE);
-      } catch {
-        if (generation === authGenerationRef.current) {
+      } catch (error) {
+        if (mountedRef.current && generation === authGenerationRef.current) {
+          if (error instanceof DeviceRecoveryRequired) return setRecovery(error);
           setProfileOpenError("Saved guest progress on this device could not be opened. Nothing has been replaced. Retry opening it before making changes.");
         }
         return;
@@ -674,8 +684,12 @@ export function App() {
         }
         current ??= guestCandidate?.state;
         if (!current) throw new Error("Missing account profile");
-      } catch {
-        if (generation === authGenerationRef.current) {
+      } catch (error) {
+        if (mountedRef.current && generation === authGenerationRef.current) {
+          if (error instanceof DeviceRecoveryRequired) {
+            if (explicitSignInIntentToken) clearExplicitSignInIntent(explicitSignInIntentToken);
+            return setRecovery(error);
+          }
           setProfileOpenError("Saved progress for this account could not be opened. Nothing has been replaced or uploaded. Retry opening it before making changes.");
         }
         return;
@@ -864,6 +878,84 @@ export function App() {
     }
   }, [view]);
 
+  // Read saved alternatives only in the active profile's Settings. A late
+  // result must never become visible after sign-out or an account switch.
+  const showCopies = view === "settings" && Boolean(state) && !setupPending;
+  useEffect(() => {
+    if (!showCopies) return;
+    const profile = captureActiveProfile();
+    let cancelled = false;
+    void readRecoveredCopies(profile.scope).then((saved) => {
+      if (!cancelled && isActiveProfile(profile)) setCopies(saved);
+    }).catch(() => {
+      if (!cancelled && isActiveProfile(profile)) setMessage("Recovered copies couldn’t be opened. Try Settings again.");
+    });
+    return () => { cancelled = true; };
+  }, [showCopies, account?.uid]);
+
+  const downloadBackup = (backupState: ReadingState, suffix = "") => {
+    const blob = new Blob([serializeBackup(backupState)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `next-ten-backup-${backupState.activeSession.readingDate}${suffix}.json`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  };
+
+  const signOut = async () => {
+    if (authActionRef.current || reconcilingRef.current) return;
+    authActionRef.current = "sign-out";
+    lockInteractions();
+    try {
+      const cloud = await withCloudTimeout(loadCloudModule());
+      await cloud.signOutOfCloud();
+      if (!authObserverReadyRef.current) {
+        const generation = ++authGenerationRef.current;
+        cloudWriteRef.current += 1;
+        localWriteRef.current += 1;
+        await activateGuestProfile(generation);
+      }
+      setConfirmation("Signed out. Your guest profile is ready.");
+    } catch {
+      setMessage("Sign-out did not finish. Try again when you are online.");
+    } finally {
+      authActionRef.current = undefined;
+      unlockInteractions();
+    }
+  };
+
+  const downloadRecoveredCopy = (copy: ReadingState, suffix: string) => {
+    try {
+      downloadBackup(copy, suffix);
+    } catch {
+      setMessage("The copy couldn’t be downloaded. Try again.");
+    }
+  };
+
+  const removeCopy = async (token: string, number: number) => {
+    if (reconcilingRef.current || !window.confirm(`Delete recovered copy ${number} from this device?`)) return;
+    const profile = captureActiveProfile();
+    try {
+      await deleteRecoveredCopy(profile.scope, token);
+      if (isActiveProfile(profile)) setCopies(current => current.filter(copy => copy.token !== token));
+    } catch {
+      if (isActiveProfile(profile)) setMessage("This recovered copy couldn’t be deleted. Try again.");
+    }
+  };
+
+  const navigate = (destination: View) => {
+    if (view !== destination) {
+      setIncludeGuest(false);
+      focusHeading.current = true;
+      setView(destination);
+      if (notice?.kind !== "message") setNotice(null);
+    }
+    window.scrollTo(0, 0);
+  };
+
   if (reloadRequired === "device") {
     return (
       <main className="loading">
@@ -874,6 +966,33 @@ export function App() {
         </section>
       </main>
     );
+  }
+
+  if (recovery) {
+    const profile = captureActiveProfile();
+    const choose = async (index: number) => {
+      if (reconcilingRef.current || !isActiveProfile(profile)) return;
+      lockInteractions();
+      setMessage("");
+      try {
+        await recovery.choose(index);
+        if (!isActiveProfile(profile)) return;
+        // Resume through normal activation, including rollover and the
+        // signed-in cloud comparison. The chooser never uploads directly.
+        if (account) await activateUserProfile(account, null, profile.generation);
+        else await activateGuestProfile(profile.generation);
+        if (isActiveProfile(profile)) navigate("today");
+      } catch (error) {
+        if (!isActiveProfile(profile)) return;
+        if (error instanceof DeviceConflictError) return requireReview("device");
+        setMessage("Couldn’t save your choice. Download the copies or try again.");
+      } finally {
+        unlockInteractions();
+      }
+    };
+    return <RecoveryView copies={recovery.copies} choose={choose} busy={reconciling}
+      account={account ? account.email ?? "your account" : null} signOut={signOut}
+      download={downloadRecoveredCopy} error={notice?.kind === "message" ? notice.text : ""} />;
   }
 
   if (!state) {
@@ -891,16 +1010,6 @@ export function App() {
       </main>
     );
   }
-
-  const navigate = (destination: View) => {
-    if (view !== destination) {
-      setIncludeGuest(false);
-      focusHeading.current = true;
-      setView(destination);
-      if (notice?.kind !== "message") setNotice(null);
-    }
-    window.scrollTo(0, 0);
-  };
 
   const goal = dailyGoal(state.activeSession);
   const syncLabel = isQaPreview ? "QA preview"
@@ -970,18 +1079,6 @@ export function App() {
     } catch (error) {
       setReadingNotice(error instanceof Error ? error.message : "That reading could not be undone.");
     }
-  };
-
-  const downloadBackup = (backupState: ReadingState, suffix = "") => {
-    const blob = new Blob([serializeBackup(backupState)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `next-ten-backup-${backupState.activeSession.readingDate}${suffix}.json`;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   };
 
   const exportBackup = () => {
@@ -1133,28 +1230,6 @@ export function App() {
       }
       setSyncStatus("local");
       setMessage(error instanceof Error ? error.message : "Google sign-in did not finish.");
-    } finally {
-      authActionRef.current = undefined;
-      unlockInteractions();
-    }
-  };
-
-  const signOut = async () => {
-    if (authActionRef.current || reconcilingRef.current) return;
-    authActionRef.current = "sign-out";
-    lockInteractions();
-    try {
-      const cloud = await withCloudTimeout(loadCloudModule());
-      await cloud.signOutOfCloud();
-      if (!authObserverReadyRef.current) {
-        const generation = ++authGenerationRef.current;
-        cloudWriteRef.current += 1;
-        localWriteRef.current += 1;
-        await activateGuestProfile(generation);
-      }
-      setConfirmation("Signed out. Your guest profile is ready.");
-    } catch {
-      setMessage("Sign-out did not finish. Try again when you are online.");
     } finally {
       authActionRef.current = undefined;
       unlockInteractions();
@@ -1388,6 +1463,8 @@ export function App() {
                   <StoragePreference />
                 </div>
               </section>
+              <RecoveredCopies copies={copies} busy={reconciling}
+                download={downloadRecoveredCopy} remove={removeCopy} />
               <button className="danger-button" type="button" onClick={reset} disabled={reconciling}>Reset to Day 1</button>
             </div>
           </section>

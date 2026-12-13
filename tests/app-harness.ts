@@ -46,6 +46,7 @@ vi.mock("react", async (importOriginal) => {
 
 vi.mock("../src/data/database.js", () => ({
   DeviceConflictError: class extends Error {},
+  DeviceRecoveryRequired: class extends Error {},
   GUEST_READING_STATE_SCOPE: "guest",
   userReadingStateScope: (uid: string) => `user:${uid}`,
   loadReadingState: harness.load,
