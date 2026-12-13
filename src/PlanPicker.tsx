@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { LIST_IDS } from "./domain/lists.js";
 import { DEFAULT_DAILY_GOAL, MAX_DAILY_GOAL } from "./domain/state.js";
 import { Engraving } from "./Engraving.js";
-import { WelcomeAppearance } from "./WelcomeAppearance.js";
+import { AppearanceSlider } from "./AppearanceSlider.js";
+import type { Appearance } from "./appearance.js";
 import { isQaPreview } from "./qa-preview.js";
 import "./plan-picker.css";
 
@@ -30,7 +31,7 @@ type PlanPickerProps = {
   busy: boolean;
   onSubmit: (goal: number) => void;
 } & (
-  | { mode: "welcome"; message: string; onSignIn: (goal: number) => void; onAppearanceChange: (theme: "dark" | "light") => void }
+  | { mode: "welcome"; message: string; onSignIn: (goal: number) => void; onAppearanceChange: (theme: Appearance) => void }
   | { mode: "edit"; savedGoal: number; activeGoal: number; started: boolean; onCancel: () => void }
 );
 
@@ -62,7 +63,7 @@ export function PlanPicker(props: PlanPickerProps) {
             </svg>
             Next Ten
           </h1>
-          {!editing && <WelcomeAppearance onChange={props.onAppearanceChange} />}
+          {!editing && <AppearanceSlider onChange={props.onAppearanceChange} />}
         </div>
         <Engraving />
         <h2 id="plan-question" tabIndex={editing ? -1 : undefined}>How many chapters a day?</h2>

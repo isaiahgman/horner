@@ -75,22 +75,23 @@ test("Settings puts backups beside preferences and retains the selection when fo
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const cloud = page.locator(".cloud-card");
   const backups = page.locator(".backup-settings");
-  const appearance = page.getByLabel("Appearance");
+  const appearance = page.getByRole("radiogroup", { name: "Appearance" });
+  const light = appearance.getByRole("radio", { name: "Light" });
   await expectColumns(cloud, backups);
   await expectNoHorizontalOverflow(page);
-  await appearance.selectOption("light");
+  await light.click();
   await page.setViewportSize({ width: 600, height: 470 });
   await expectColumns(cloud, backups);
   await expectNoHorizontalOverflow(page);
   await expect(page.getByRole("button", { name: "Import JSON backup" })).toBeInViewport();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(appearance).toHaveValue("light");
+  await expect(light).toBeChecked();
   await expect.poll(async () => {
     const [a, b] = await Promise.all([cloud.boundingBox(), backups.boundingBox()]);
     return !!a && !!b && a.y + a.height <= b.y;
   }).toBe(true);
   await expectNoHorizontalOverflow(page);
-  await appearance.selectOption("dark");
+  await appearance.getByRole("radio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-palette", "dark");
 });

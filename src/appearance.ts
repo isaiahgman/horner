@@ -3,11 +3,17 @@ import { localStorageNamespace } from "./qa-preview.js";
 // Appearance belongs to this browser, independently of the active reading profile.
 const key = `${localStorageNamespace}horner-next-ten-appearance`;
 const lightQuery = "(prefers-color-scheme: light)";
-const paletteListeners = new Set<() => void>();
+export type Appearance = "dark" | "light" | "system";
+const appearanceListeners = new Set<() => void>();
 
-export function subscribeToPalette(listener: () => void) {
-  paletteListeners.add(listener);
-  return () => { paletteListeners.delete(listener); };
+export function subscribeToAppearance(listener: () => void) {
+  appearanceListeners.add(listener);
+  return () => { appearanceListeners.delete(listener); };
+}
+
+export function currentAppearance(): Appearance {
+  const theme = document.documentElement.dataset.theme;
+  return theme === "system" || theme === "light" ? theme : "dark";
 }
 
 export function currentPalette() {
@@ -15,11 +21,11 @@ export function currentPalette() {
 }
 
 function updateBrowserColor() {
-  const theme = document.documentElement.dataset.theme;
+  const theme = currentAppearance();
   const light = theme === "light" || (theme === "system" && window.matchMedia(lightQuery).matches);
   document.documentElement.dataset.palette = light ? "light" : "dark";
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#ffffff" : "#0d0d0d");
-  for (const listener of paletteListeners) listener();
+  for (const listener of appearanceListeners) listener();
 }
 
 function readAppearance(event?: StorageEvent) {
@@ -28,11 +34,7 @@ function readAppearance(event?: StorageEvent) {
     if (event && event.storageArea !== localStorage) return;
     // Read the latest choice even if another tab queued several changes.
     const saved = localStorage.getItem(key);
-    const theme = saved === "light" || saved === "system" ? saved : "dark";
-    document.documentElement.dataset.theme = theme;
-    // Settings uses an uncontrolled select. Its default only applies at mount.
-    const select = document.querySelector<HTMLSelectElement>("select#appearance");
-    if (select) select.value = theme;
+    document.documentElement.dataset.theme = saved === "light" || saved === "system" ? saved : "dark";
   } catch {
     // Preserve the current tab's choice when site storage is blocked.
   }
@@ -50,7 +52,7 @@ export function initializeAppearance() {
   };
 }
 
-export function saveAppearance(theme: string): boolean {
+export function saveAppearance(theme: Appearance): boolean {
   document.documentElement.dataset.theme = theme;
   updateBrowserColor();
   try {

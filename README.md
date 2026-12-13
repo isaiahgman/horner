@@ -16,8 +16,8 @@ New profiles start at Day 1, while existing progress is preserved.
 
 On the welcome screen, tap or slide between **Dark** and **Light** to
 preview either appearance without losing your chapter choice. Your browser
-remembers the selection. Choose **System** in **Settings → Appearance**
-to follow your device instead.
+remembers the selection. In **Settings → Appearance**, slide between
+**Dark**, **Light** and **System**. System follows your device's theme.
 
 Choose **2** to read from lists 1 and 2, then 3 and 4 on the next day
 you read. Choose **15** for two chapters each from the first five lists
