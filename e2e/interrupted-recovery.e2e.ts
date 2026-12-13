@@ -134,6 +134,29 @@ for (const profile of ["guest", "account"] as const) {
   });
 }
 
+test("a third guest tab advances without losing two interrupted edits", async ({ page, context, baseURL }) => {
+  await context.clock.setFixedTime(new Date("2026-10-02T12:00:00Z"));
+  const first = await context.newPage();
+  const second = await context.newPage();
+  for (const tab of [page, first, second]) {
+    await installSyntheticAccount(tab, baseURL!);
+    await openToday(tab);
+  }
+  await interruptWrite(first, "Matthew 1");
+  await interruptWrite(second, "Acts 1");
+  // No tab has yet reopened the profile to discover the interrupted edits.
+  await page.getByRole("checkbox", { name: "Mark read: Job 1" }).click();
+  await expectNoPendingGuestWrite(page);
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Mark unread: Job 1" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByText("Recovered copies (2)").click();
+  for (const chapter of ["Matthew 1", "Acts 1"]) {
+    await expect(page.getByRole("article").filter({ hasText: chapter })).toHaveCount(1);
+  }
+});
+
 test("two recovery screens cannot apply different choices", async ({ page, context, baseURL }) => {
   await context.clock.setFixedTime(new Date("2026-10-02T12:00:00Z"));
   const other = await context.newPage();

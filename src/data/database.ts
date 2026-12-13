@@ -644,11 +644,25 @@ async function writeProfile(
   if (mode !== "commit" && !unchanged) {
     versions.set(state, { scope, token, pending: { write, entry } });
   }
+  let archived: PendingWrite[] = [];
   const operation = database.transaction("rw", database.appStateV3, async () => {
     const stored = await database.appStateV3.get(scope);
     if (await activeClaim(scope) !== claim) throw new DeviceConflictError();
     if (stored?.writeToken === token) return; // Already recovered by another tab.
-    if (!parents.includes(recordToken(stored))) throw new DeviceConflictError();
+    const parent = recordToken(stored);
+    if (!parents.includes(parent)) throw new DeviceConflictError();
+    if (mode !== "commit" && !unchanged && !claim && stored) {
+      // A third tab can advance the parent before either interrupted edit
+      // opens a chooser. Archive both with the winning save or cloud refresh.
+      // Never promote an old branch or resurrect one after reset/import.
+      const others = pendingWrites(pendingStorage(), journalPrefix(scope), key);
+      const siblings = eligibleWrites(others, parent, null);
+      const copies = distinctWrites(siblings);
+      if (copies.length > 1) {
+        await archiveCopies(scope, copies);
+        archived = siblings;
+      }
+    }
     if (!unchanged) await database.appStateV3.put({ id: scope, state, writeToken: token });
   });
   try {
@@ -659,6 +673,7 @@ async function writeProfile(
     throw error;
   }
   versions.set(state, { scope, token });
+  archived.forEach(discardEntry);
   discardEntry(entry);
   discardEntry(prior?.entry);
 }

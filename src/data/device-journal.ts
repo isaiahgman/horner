@@ -70,16 +70,25 @@ function decodeEntry(entry: JournalEntry): PendingWrite | undefined {
 }
 
 // A different key per burst means two tabs cannot replace or clean up each
-// other's uncommitted edits. Enumeration is confined to profile startup.
-export function pendingWrites(storage: Storage | undefined, prefix: string): PendingWrite[] {
+// other's uncommitted edits. A writer only needs *competing* sibling copies.
+// Avoid reading or decoding its own profile on every chapter tap.
+export function pendingWrites(
+  storage: Storage | undefined,
+  prefix: string,
+  savingKey?: string,
+): PendingWrite[] {
   if (!storage) return [];
-  const entries: PendingWrite[] = [];
-  const invalid: JournalEntry[] = [];
+  const keys: string[] = [];
   // Don't mutate the key list while scanning it. A partial read could turn
   // competing copies into one apparently unambiguous replay. Let Retry handle it.
   for (let i = storage.length - 1; i >= 0; i--) {
     const key = storage.key(i);
-    if (!key?.startsWith(prefix)) continue;
+    if (key?.startsWith(prefix) && key !== savingKey) keys.push(key);
+  }
+  if (savingKey !== undefined && keys.length < 2) return [];
+  const entries: PendingWrite[] = [];
+  const invalid: JournalEntry[] = [];
+  for (const key of keys) {
     const storedValue = storage.getItem(key);
     if (storedValue === null) continue;
     const entry = { storage, key, storedValue };

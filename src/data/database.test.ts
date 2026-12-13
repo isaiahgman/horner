@@ -820,6 +820,64 @@ describe("competing interrupted edits", () => {
       .toEqual(expect.arrayContaining([first, second]));
   });
 
+  it.each([guest, userReadingStateScope("firebase-user_1")])(
+    "archives two interrupted edits before a third tab advances %s without opening the chooser",
+    async (scope) => {
+      const initial = await seed(scope);
+      const winner = setCompletion(initial, "psalms", true);
+      await saveReadingState(scope, winner, initial);
+      const advanced = setCompletion(winner, "wisdom", true);
+      await saveReadingState(scope, advanced, winner);
+      expect(await loadReadingState(scope)).toEqual(advanced);
+      const copies = await readRecoveredCopies(scope);
+      expect(copies).toHaveLength(2);
+      expect(copies.map(copy => copy.state)).toEqual(expect.arrayContaining([first, second]));
+      expect(await readRecoveredCopies(userReadingStateScope("firebase-user"))).toEqual([]);
+      await deleteRecoveredCopy(scope, copies[0]!.token);
+      await loadReadingState(scope);
+      expect(await readRecoveredCopies(scope)).toEqual([copies[1]]);
+    },
+  );
+
+  it("keeps the original journals when the competing save aborts at commit", async () => {
+    const initial = await seed(guest);
+    const winner = setCompletion(initial, "psalms", true);
+    dexieMock.abortNextCommit = true;
+    await expect(saveReadingState(guest, winner, initial)).rejects.toThrow(/abort at commit/);
+    expect(await readRecoveredCopies(guest)).toEqual([]);
+    expect((await openChoice(guest)).copies).toEqual(expect.arrayContaining([first, second, winner]));
+  });
+
+  it("archives competing account edits only when reconciliation advances the local version", async () => {
+    const scope = userReadingStateScope("firebase-user_1");
+    const initial = await seed(scope);
+    await replaceReadingState(scope, initial, initial);
+    expect(await readRecoveredCopies(scope)).toEqual([]);
+    const remote = setDailyGoal(stateAt(2), 4);
+    await replaceReadingState(scope, remote, initial);
+    expect(await loadReadingState(scope)).toEqual(remote);
+    expect((await readRecoveredCopies(scope)).map(copy => copy.state))
+      .toEqual(expect.arrayContaining([first, second]));
+  });
+
+  it("excludes the writer's own burst and duplicate sibling edits", async () => {
+    const initial = await seed(guest, stateAt(1));
+    const winner = setCompletion(initial, "psalms", true);
+    await saveReadingState(guest, winner, initial);
+    expect(await loadReadingState(guest)).toEqual(winner);
+    expect(await readRecoveredCopies(guest)).toEqual([]);
+  });
+
+  it("does not revive interrupted branches discarded by a confirmed reset", async () => {
+    const initial = await seed(guest);
+    const reset = resetReadingState(initial, new Date("2026-08-03T12:00:00"));
+    await commitReadingReplacement(guest, reset, initial);
+    const latest = setCompletion(reset, "psalms", true);
+    await saveReadingState(guest, latest, reset);
+    expect(await loadReadingState(guest)).toEqual(latest);
+    expect(await readRecoveredCopies(guest)).toEqual([]);
+  });
+
   it("offers both downloads if archiving fails, then retries atomically on choice", async () => {
     const initial = await seed(guest);
     dexieMock.failNextPut = true;
