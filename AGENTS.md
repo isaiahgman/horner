@@ -95,8 +95,17 @@ Firebase, browser APIs, or implicit clock access in domain code.
 - Run `npm run check` for code changes and `npm run build` for changes that can
   affect production output. Run `npm audit` when dependencies change.
 - Run `git diff --check` before committing documentation-only changes.
+- When the owner asks for a fix or implementation, follow it through
+  production by default. Unless the owner specifies a different stopping point,
+  review your own PR, resolve findings, verify checks on its final commit and
+  merge it into `main` without waiting for a separate merge request. Respect
+  branch protections and required human approvals. Keep review-only tasks
+  and unrelated PRs out of this workflow.
 - Direct commits to `main` are supported for this personal repository.
-  Pushing `main` deploys rules and Pages. Use a branch and PR for review
-  when deployment is not authorized.
+  When asked to stop before deployment, keep the work on a branch.
+  Merging or pushing `main` deploys Firestore rules and GitHub Pages. Follow
+  [release safety](docs/release-safety.md), monitor the workflow and verify
+  the live build and changed behavior using synthetic guest data. Report the
+  live URL and build, or the specific blocker if deployment is incomplete.
 - Update durable architecture or operational decisions in `docs/architecture.md`
   and product behavior in `docs/product-spec.md`.
