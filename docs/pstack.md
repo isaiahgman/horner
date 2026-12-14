@@ -2,8 +2,8 @@
 
 Horner adapts [Lauren Tan’s pstack 0.15.51](https://github.com/cursor/plugins/tree/0a7e681e52d45436846fd182ca728e7d5b5f7435/pstack)
 ([@poteto](https://github.com/poteto), MIT). The goal is to make the next
-change easier to prove. A reader who taps Acts 28 twice, goes offline and
-returns on Monday should see Acts 1 once. That is a useful test of a refactor.
+change easier to prove. If Friday’s completion of Acts 28 is replayed after an offline retry,
+Monday should still start at Acts 1. Test that before changing rollover.
 
 ## Get the full reference
 
