@@ -59,7 +59,9 @@ focus to its heading. Closing a restore preview returns focus to Import.
 
 The layout follows the available window, including iPad Split View beside
 Apple Books. Below 600 CSS pixels, the date and olive grove sit above the
-readings and navigation stays at the bottom. Wider panes place the illustration,
+readings and navigation stays at the bottom. At the end of Today's list, the
+reading-day note sits just above the fade behind the navigation.
+Wider panes place the illustration,
 date, Apple Books shortcut and progress alongside the list, with navigation
 in the masthead. The navigation stays in reach while scrolling, and the
 reading summary stays visible when the window is tall enough. In wide browser

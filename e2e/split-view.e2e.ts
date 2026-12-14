@@ -61,6 +61,27 @@ test("landscape keeps the chapter list in reach without scrolling past the illus
   }
 });
 
+test("the reading-day note sits just above the bottom navigation fade", async ({ page }) => {
+  await openToday(page);
+  for (const [width, height, maxGap] of [[382, 750, 32], [599, 768, 32], [568, 320, 44]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const note = page.locator(".quiet-note");
+    await expect(note).toBeInViewport({ ratio: 1 });
+    const { gap, clearance } = await note.evaluate((element) => {
+      const shell = document.querySelector(".app-shell")!;
+      const fade = parseFloat(getComputedStyle(shell, "::after").height);
+      const nav = document.querySelector(".bottom-nav")!.getBoundingClientRect();
+      const bottom = element.getBoundingClientRect().bottom;
+      return { gap: nav.top - bottom, clearance: innerHeight - fade - bottom };
+    });
+    expect(clearance).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(maxGap);
+    await expectTappable(page.locator(".check-button").last());
+    await expectTappable(page.getByRole("button", { name: "Settings", exact: true }));
+  }
+});
+
 test("collapsing browser chrome leaves the wide navigation and reading summary in place", async ({ page }) => {
   // Playwright has no Safari URL bar. Vary only the inset reported to the app's CSS.
   await page.route("**/*.css", async (route) => {

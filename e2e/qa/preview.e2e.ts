@@ -6,6 +6,8 @@ import { guestJournalPrefix } from "../helpers.js";
 const origin = "http://127.0.0.1:4175";
 
 test("synthetic guest preview makes no external requests across reading and reloads", async ({ page, context }) => {
+  // Keep the same reading day when the test moves the boundary from 4 a.m. to 3 a.m.
+  await page.clock.setFixedTime(new Date(2026, 7, 3, 12));
   const externalRequests: string[] = [];
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
