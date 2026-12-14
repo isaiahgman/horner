@@ -273,6 +273,12 @@ function assertOffset(offset: number): void {
   }
 }
 
+function advanceCursor(listId: ListId, cursor: number, offset: number): number {
+  const length = READING_LIST_BY_ID[listId].chapters.length;
+  // Reduce before adding so a safe offset cannot overflow the safe integer range.
+  return (cursor + (offset % length)) % length;
+}
+
 export function chapterAtOffset(
   session: ReadingSession,
   listId: ListId,
@@ -280,8 +286,7 @@ export function chapterAtOffset(
 ): ChapterReference {
   assertOffset(offset);
   const startingCursor = cursorForChapter(listId, session.chapters[listId]);
-  const listLength = READING_LIST_BY_ID[listId].chapters.length;
-  return chapterAt(listId, (startingCursor + (offset % listLength)) % listLength);
+  return chapterAt(listId, advanceCursor(listId, startingCursor, offset));
 }
 
 function setActiveSessionCompletedCount(
@@ -330,13 +335,11 @@ export function setPlannedCompletion(
 export function completeNextAdditionalChapter(
   state: ReadingState,
   listId: ListId,
-  expectedCompletedCount?: number,
+  expectedCompletedCount: number,
 ): ReadingState {
   const currentCount = state.activeSession.completedCounts[listId];
-  if (expectedCompletedCount !== undefined) {
-    assertCompletedCount(expectedCompletedCount);
-    if (expectedCompletedCount !== currentCount) return state;
-  }
+  assertCompletedCount(expectedCompletedCount);
+  if (expectedCompletedCount !== currentCount) return state;
   if (currentCount === 0) {
     throw new Error("Complete the core chapter before reading additional chapters");
   }
@@ -352,23 +355,13 @@ export function completeNextAdditionalChapter(
 export function undoLastAdditionalChapter(
   state: ReadingState,
   listId: ListId,
-  expectedCompletedCount?: number,
+  expectedCompletedCount: number,
 ): ReadingState {
   const currentCount = state.activeSession.completedCounts[listId];
-  if (expectedCompletedCount !== undefined) {
-    assertCompletedCount(expectedCompletedCount);
-    if (expectedCompletedCount !== currentCount) return state;
-  }
+  assertCompletedCount(expectedCompletedCount);
+  if (expectedCompletedCount !== currentCount) return state;
   if (currentCount <= plannedCount(state.activeSession, listId)) return state;
   return setActiveSessionCompletedCount(state, listId, currentCount - 1);
-}
-
-function advanceCompletedCursors(state: ReadingState): ListRecord<number> {
-  return listRecord((listId) => {
-    const completed = state.activeSession.completedCounts[listId];
-    const listLength = READING_LIST_BY_ID[listId].chapters.length;
-    return (state.cursors[listId] + (completed % listLength)) % listLength;
-  });
 }
 
 export function rolloverIfNeeded(state: ReadingState, now: Date): ReadingState {
@@ -377,8 +370,10 @@ export function rolloverIfNeeded(state: ReadingState, now: Date): ReadingState {
     return state;
   }
 
-  const cursors = advanceCompletedCursors(state);
   const session = state.activeSession;
+  const cursors = listRecord((listId) =>
+    advanceCursor(listId, state.cursors[listId], session.completedCounts[listId]),
+  );
   const goal = state.settings.dailyGoal ?? DEFAULT_DAILY_GOAL;
   // Rotate once per day with reading, regardless of missed dates or bonus chapters.
   const step = totalCompletedCount(session) > 0 ? dailyGoal(session) : 0;
@@ -458,8 +453,7 @@ export function setPreviousSessionCompletedCount(
   }
 
   const previousCursor = cursorForChapter(listId, previousSession.chapters[listId]);
-  const listLength = READING_LIST_BY_ID[listId].chapters.length;
-  const cursor = (previousCursor + (count % listLength)) % listLength;
+  const cursor = advanceCursor(listId, previousCursor, count);
   const updatedPrevious: ReadingSession = {
     ...previousSession,
     completedCounts: { ...previousSession.completedCounts, [listId]: count },

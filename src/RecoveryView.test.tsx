@@ -33,7 +33,7 @@ describe("interrupted reading comparison", () => {
     const plan = createInitialState(day, { dailyGoal: 15, rolloverHour: 4 });
     const first = setPlannedCompletion(plan, "gospels", 0, true);
     const second = setPlannedCompletion(first, "gospels", 1, true);
-    const extra = completeNextAdditionalChapter(second, "gospels");
+    const extra = completeNextAdditionalChapter(second, "gospels", 2);
     const html = renderCopies(first, setDailyGoal(extra, 2));
     expect(html).toContain("2 of 15 read · +1 extra");
     expect(html).toContain("Matthew 1 through Matthew 3 (3)");

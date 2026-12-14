@@ -1,10 +1,18 @@
-export function formatDate(dateKey: string, includeYear = false): string {
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: "long",
-    year: includeYear ? "numeric" : undefined,
-    month: "long",
-    day: "numeric",
-  }).format(new Date(`${dateKey}T12:00:00`));
+// A saved date is a calendar label. Local midnight or noon can skip a whole day.
+const dates = {
+  today: new Intl.DateTimeFormat(undefined, {
+    timeZone: "UTC", weekday: "long", month: "long", day: "numeric",
+  }),
+  full: new Intl.DateTimeFormat(undefined, {
+    timeZone: "UTC", weekday: "long", month: "long", day: "numeric", year: "numeric",
+  }),
+  compact: new Intl.DateTimeFormat(undefined, {
+    timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric",
+  }),
+};
+
+export function formatDate(dateKey: string, style: keyof typeof dates = "today"): string {
+  return dates[style].format(new Date(`${dateKey}T00:00:00Z`));
 }
 
 export function formatHour(hour: number): string {

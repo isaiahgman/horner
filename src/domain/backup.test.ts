@@ -19,6 +19,7 @@ import {
   plannedCompletedCount,
   rolloverIfNeeded,
   setCompletion,
+  setPreviousSessionCompletedCount,
   setReadingSettings,
   type ListRecord,
   type ReadingState,
@@ -103,6 +104,16 @@ function stateWithTwoHistorySessions(): ReadingState {
 }
 
 describe("backup validation", () => {
+  it("restores the same next chapter after a full loop and a corrected count", () => {
+    const first = createInitialState(AUGUST_3);
+    const next = rolloverIfNeeded(first, AUGUST_4);
+    const loop = setPreviousSessionCompletedCount(next, "acts", 28);
+    expect(loop.activeSession.chapters.acts).toBe("acts:1");
+    const corrected = setPreviousSessionCompletedCount(loop, "acts", 29);
+    expect(corrected.activeSession.chapters.acts).toBe("acts:2");
+    expect(parseBackupJson(serializeBackup(corrected), AUGUST_4)).toStrictEqual(corrected);
+  });
+
   it("round-trips a normalized state and accepts a legacy missing revision", () => {
     const state = setReadingSettings(stateWithTwoHistorySessions(), {
       rolloverHour: 4,
@@ -142,7 +153,7 @@ describe("backup validation", () => {
 
   it("migrates version 2 counts and cursors with no change to progress or revision", () => {
     const read = setCompletion(createInitialState(AUGUST_3), "gospels", true);
-    const state = rolloverIfNeeded(completeNextAdditionalChapter(read, "gospels"), AUGUST_4);
+    const state = rolloverIfNeeded(completeNextAdditionalChapter(read, "gospels", 1), AUGUST_4);
     const backup = mutableBackup(state);
     backup.version = 2;
     expect(parseValue(backup)).toStrictEqual(state);
@@ -192,7 +203,7 @@ describe("backup validation", () => {
 
   it("caps older schema 3 plans without losing reads, previous goals, or revision", () => {
     let read = setCompletion(createInitialState(AUGUST_3), "gospels", true);
-    for (let i = 1; i < 12; i++) read = completeNextAdditionalChapter(read, "gospels");
+    for (let i = 1; i < 12; i++) read = completeNextAdditionalChapter(read, "gospels", i);
     const backup = mutableBackup(rolloverIfNeeded(read, AUGUST_4));
     backup.history[0]!.goal = 100;
     backup.activeSession.goal = 31;
@@ -379,8 +390,8 @@ describe("backup validation", () => {
   it("round-trips additional reading and validates its full transition count", () => {
     let state = createInitialState(AUGUST_3);
     state = setCompletion(state, "gospels", true);
-    state = completeNextAdditionalChapter(state, "gospels");
-    state = completeNextAdditionalChapter(state, "gospels");
+    state = completeNextAdditionalChapter(state, "gospels", 1);
+    state = completeNextAdditionalChapter(state, "gospels", 2);
     state = rolloverIfNeeded(state, AUGUST_4);
     expect(parseBackupJson(serializeBackup(state), AUGUST_5)).toEqual(state);
 

@@ -85,6 +85,8 @@ function ReadingProgress({ completed, goal }: { readonly completed: number; read
   );
 }
 
+type UpdateAdditional = (listId: ListId, checked: boolean, expectedCount: number) => void;
+
 function AdditionalReadingPanel({
   session,
   listId,
@@ -94,8 +96,7 @@ function AdditionalReadingPanel({
   onToggleEarlier,
   onShowNext,
   onCollapse,
-  onComplete,
-  onUndo,
+  updateAdditional,
 }: {
   readonly session: ReadingSession;
   readonly listId: ListId;
@@ -105,8 +106,7 @@ function AdditionalReadingPanel({
   readonly onToggleEarlier: () => void;
   readonly onShowNext: () => void;
   readonly onCollapse: () => void;
-  readonly onComplete: (expectedCompletedCount: number) => void;
-  readonly onUndo: (expectedCompletedCount: number) => void;
+  readonly updateAdditional: UpdateAdditional;
 }) {
   const panel = useRef<HTMLElement>(null);
   const focusNext = useRef(false);
@@ -193,10 +193,7 @@ function AdditionalReadingPanel({
               offset={offset}
               checked={checked}
               interactive={interactive && (isLatestCompleted || isNext)}
-              onChange={(nextChecked) => {
-                if (nextChecked) onComplete(completed);
-                else onUndo(completed);
-              }}
+              onChange={(nextChecked) => updateAdditional(listId, nextChecked, completed)}
             />
           );
         })}
@@ -228,15 +225,14 @@ function AdditionalReadingPanel({
 }
 
 export function TodayView({
-  session, rolloverHour, interactive, continuation, updateToday, completeAdditional, undoAdditional,
+  session, rolloverHour, interactive, continuation, updateToday, updateAdditional,
 }: {
   readonly session: ReadingSession;
   readonly rolloverHour: number;
   readonly interactive: boolean;
   readonly continuation: ReturnType<typeof useContinuation>;
   readonly updateToday: (listId: ListId, completed: boolean, offset: number) => void;
-  readonly completeAdditional: (listId: ListId, expectedCount: number) => void;
-  readonly undoAdditional: (listId: ListId, expectedCount: number) => void;
+  readonly updateAdditional: UpdateAdditional;
 }) {
   const { expandedListId, revealedAdditionalCounts, showEarlierAdditional } = continuation;
   const goal = dailyGoal(session);
@@ -300,12 +296,7 @@ export function TodayView({
               onToggleEarlier={continuation.toggleEarlier}
               onShowNext={() => continuation.showNext(session, listId)}
               onCollapse={continuation.close}
-              onComplete={(expectedCompletedCount) => {
-                completeAdditional(listId, expectedCompletedCount);
-              }}
-              onUndo={(expectedCompletedCount) => {
-                undoAdditional(listId, expectedCompletedCount);
-              }}
+              updateAdditional={updateAdditional}
             />
           ) : null}
         />

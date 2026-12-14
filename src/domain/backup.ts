@@ -4,9 +4,9 @@ import {
   LIST_IDS,
   READING_LIST_BY_ID,
   type ChapterId,
-  type ListId,
 } from "./lists.js";
 import {
+  chapterAtOffset,
   CURRENT_SCHEMA_VERSION,
   DEFAULT_DAILY_GOAL,
   LEGACY_MAX_DAILY_GOAL,
@@ -235,13 +235,6 @@ function normalizeRevision(value: unknown): number {
   return Number(value);
 }
 
-function nextChapterId(session: ReadingSession, listId: ListId): ChapterId {
-  const cursor = cursorForChapter(listId, session.chapters[listId]);
-  const listLength = READING_LIST_BY_ID[listId].chapters.length;
-  const completed = session.completedCounts[listId];
-  return chapterAt(listId, (cursor + (completed % listLength)) % listLength).id;
-}
-
 function validateTimeline(
   history: readonly ReadingSession[],
   activeSession: ReadingSession,
@@ -255,7 +248,7 @@ function validateTimeline(
       throw new Error("Backup sessions must have unique, strictly increasing dates");
     }
     for (const listId of LIST_IDS) {
-      if (current.chapters[listId] !== nextChapterId(previous, listId)) {
+      if (current.chapters[listId] !== chapterAtOffset(previous, listId, previous.completedCounts[listId]).id) {
         throw new Error(`Backup sessions have an invalid ${listId} transition`);
       }
     }
