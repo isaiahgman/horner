@@ -359,6 +359,12 @@ describe("reading state machine", () => {
       .toEqual(["Matthew 22", "Matthew 23", "Matthew 24"]);
   });
 
+  it("keeps a large safe offset exact when the starting cursor is nonzero", () => {
+    const { activeSession } = stateAt(localDate("2026-08-03T12:00:00"), { acts: "acts:27" });
+    const expected = Number((26n + BigInt(Number.MAX_SAFE_INTEGER)) % 28n) + 1;
+    expect(chapterAtOffset(activeSession, "acts", Number.MAX_SAFE_INTEGER).label).toBe(`Acts ${expected}`);
+  });
+
   it("derives offset chapters across book and list boundaries", () => {
     const state = createInitialState(localDate("2026-08-03T12:00:00"));
     expect(chapterAtOffset(state.activeSession, "gospels", 0).label).toBe("Matthew 1");
