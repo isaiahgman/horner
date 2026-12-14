@@ -20,18 +20,17 @@ Keep that protection and immediate per-edit saves while usage is modest.
 ## Reproduce locally
 
 Use the [development prerequisites](../README.md#development) with local
-ports 4178 and 8080 available. Run the measurement separately from rules
-tests, which clear the emulator database between cases.
+ports 4178 and 8080 available. PR and production verification run both
+files in sequence because the rules tests clear the emulator between cases.
 
 ```sh
 npm ci
 npx playwright install chromium
 npm run build
-HORNER_USAGE=1 firebase emulators:exec --project demo-horner --only firestore --config firebase.json \
-  "npx vitest run tests/usage.test.ts --reporter=verbose"
+HORNER_USAGE=1 npm run test:rules
 ```
 
-The [opt-in test](../tests/usage.test.ts) drives the local production build
+The [usage test](../tests/usage.test.ts) drives the local production build
 in Chromium with a Pixel 7 viewport. It blocks service workers and external
 page requests. A synthetic verified reader replaces Google sign-in. The
 browser forwards cloud calls to the [real adapter](../src/data/cloud.ts)

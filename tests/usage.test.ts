@@ -3,7 +3,7 @@ import type { RulesTestContext } from "@firebase/rules-unit-testing";
 import type { Firestore, Transaction } from "firebase/firestore";
 import { expect, it, onTestFinished, vi } from "vitest";
 
-// Opt-in browser + emulator measurement. Build first, see docs/firestore-usage.md.
+// Browser and emulator check. Build first, see docs/firestore-usage.md.
 // Substitute identity and SDK initialization only. Never initialize a live app.
 const reader = {
   uid: `usage-${randomUUID()}`,

@@ -34,9 +34,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm install --global firebase-tools@15.26.0
-      - run: npm run test:rules
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - name: Check Firestore rules and document usage
+        run: HORNER_USAGE=1 npm run test:rules
       - run: npm run test:e2e
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

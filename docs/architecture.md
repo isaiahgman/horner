@@ -462,8 +462,9 @@ distinguishes real storage, simulated accounts and emulated rules. Use
 
 The [read-only PR workflow](../.github/workflows/verify-pr.yml) runs both
 browser suites and isolated QA on every PR, including drafts and stacks.
-It receives no production credentials and publishes nothing. Production
-repeats the Chromium checks before deployment.
+It receives no production credentials and publishes nothing. Both PR and
+production verification check [Firestore calls](firestore-usage.md) and
+rules in one emulator. Production repeats Chromium before deployment.
 
 WebKit upgrades loopback HTTP assets under the production
 `upgrade-insecure-requests` CSP, so its separate preview serves the unchanged
@@ -504,8 +505,8 @@ runs one serialized pipeline:
 verify -> deploy Firestore rules -> deploy GitHub Pages
 ```
 
-Every run tests the rules in the emulator, builds the production app, and runs
-the browser suite before receiving production credentials. The next job uses
+Every run builds the app and checks the emulator and browser suites
+before receiving production credentials. The next job uses
 the protected `firebase-production` GitHub environment to server-validate and
 deploy only `firestore:rules`. That command does not request Authentication,
 index, Hosting, Functions, billing, or another Firebase-service deployment.

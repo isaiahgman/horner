@@ -81,10 +81,11 @@ npm run build
 npx playwright install chromium webkit
 npm run test:e2e
 npm run test:e2e:webkit
-npm run test:rules
+HORNER_USAGE=1 npm run test:rules
 ```
 
-The browser suites use mobile Chromium and WebKit. Check installed Safari
+Omit `HORNER_USAGE=1` to run just the Firestore rules. The browser suites
+use mobile Chromium and WebKit. Check installed Safari
 and airplane mode on a physical device separately. See [guest QA](docs/qa-preview-build.md)
 and [PR verification](docs/architecture.md#pull-request-verification).
 
