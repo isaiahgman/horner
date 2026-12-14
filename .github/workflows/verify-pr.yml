@@ -34,9 +34,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm install --global firebase-tools@15.26.0
-      - run: npm run test:rules
       - run: npm run build
       - run: npx playwright install --with-deps chromium webkit
+      - name: Check Firestore rules and document usage
+        run: HORNER_USAGE=1 npm run test:rules
       - run: npm run test:e2e
       - run: npm run test:e2e:webkit
       - name: Build isolated QA mode

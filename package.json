@@ -14,7 +14,7 @@
     "test:e2e": "playwright test",
     "test:e2e:webkit": "playwright test --config=playwright.webkit.config.ts",
     "test:rules": "firebase emulators:exec --only firestore --project demo-horner --config firebase.json \"npm run test:rules:unit\"",
-    "test:rules:unit": "vitest run tests/firestore.rules.test.ts",
+    "test:rules:unit": "vitest run --no-file-parallelism tests/firestore.rules.test.ts tests/usage.test.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "graph": "node scripts/architecture.mjs --write",
