@@ -19,6 +19,13 @@ application.
 Keep project decisions here. Only reusable machine facts belong in the
 shared context. Never record secrets or personal reading data in either place.
 
+## Applying pstack
+
+Use [Horner’s pstack workflow](docs/pstack.md) for nontrivial work. Start with
+the reader-visible contract and the smallest way to disprove it. For each
+independently reviewable change, run [verify-horner](.agents/skills/verify-horner/SKILL.md).
+Report what you observed, including any verification gap.
+
 ## Non-negotiable product invariants
 
 - There are ten independent, looping chapter cursors.
