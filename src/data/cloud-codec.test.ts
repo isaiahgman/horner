@@ -22,6 +22,7 @@ import {
   MAX_CLOUD_HISTORY_SESSIONS,
   MAX_ENCODED_CLOUD_BYTES,
 } from "./cloud-codec.js";
+import { decideReconciliation } from "./reconcile.js";
 
 function completeAdditional(
   state: ReadingState,
@@ -117,8 +118,10 @@ describe("cloud state codec", () => {
     const encoded = encodeCloudCurrent(state);
     expect(encoded).toMatchObject({ activeGoal: 3, activeStartList: 3, dailyGoal: 30 });
     expect(encoded.history[0]).toMatch(/[|]3,0$/);
-    expect(decodeCloudState(encoded)).toEqual(state);
-    const next = rolloverIfNeeded(decodeCloudState(encoded), new Date("2026-08-05T12:00:00"));
+    const restored = decodeCloudState(encoded);
+    expect(restored).toEqual(state);
+    expect(decideReconciliation(state, restored)).toBe("same");
+    const next = rolloverIfNeeded(restored, new Date("2026-08-05T12:00:00"));
     expect(next.activeSession.goal).toBe(30);
     expect(encodeCloudCurrent(next).history[1]).toMatch(/[|]3,3$/);
     expect(decodeCloudState(encodeCloudCurrent(next))).toEqual(next);

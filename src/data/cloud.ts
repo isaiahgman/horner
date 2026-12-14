@@ -29,8 +29,6 @@ import {
 import { type CloudAccount, CloudDataError, isVerifiedGoogleAccount } from "./cloud-config.js";
 import type { LoadedCloudState } from "./reconcile.js";
 
-export { isCloudPermissionError } from "./cloud-config.js";
-
 const firebaseApp = initializeApp({
   projectId: "horner-next-ten-isaiah",
   appId: "1:331301995758:web:7a6ef217d462e0b4dadfff",

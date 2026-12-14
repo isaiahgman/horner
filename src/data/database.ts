@@ -50,7 +50,7 @@ interface StoredState {
   readonly claimToken?: string;
 }
 
-export interface LegacyReadingState {
+interface LegacyReadingState {
   readonly state: ReadingState;
   /** Opaque proof that both legacy stores are unchanged when claimed. */
   readonly claimToken: string;
@@ -62,7 +62,7 @@ export interface PendingGuestAdoption {
   readonly claimToken: string;
 }
 
-export interface ExplicitSignInIntent {
+interface ExplicitSignInIntent {
   readonly token: string;
   readonly createdAt: number;
 }

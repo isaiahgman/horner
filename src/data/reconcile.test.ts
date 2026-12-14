@@ -23,7 +23,10 @@ describe("cloud reconciliation", () => {
     const chooseConflict = vi.fn(() => "remote" as const);
     const policy: ReconciliationPolicy = { chooseConflict, preferExistingRemote: false };
     resolveLoadedCloudState(local, undefined, policy);
-    resolveLoadedCloudState(remote.state, remote, policy);
+    const localCopy = structuredClone(remote.state);
+    const refreshed = resolveLoadedCloudState(localCopy, remote, policy);
+    expect(refreshed.state).toBe(localCopy);
+    expect(refreshed.upload).toBe(false);
     resolveLoadedCloudState(local, remote, { ...policy, preferExistingRemote: true });
     expect(chooseConflict).not.toHaveBeenCalled();
 
@@ -109,7 +112,6 @@ describe("cloud reconciliation", () => {
       { chooseConflict: () => "remote", preferExistingRemote: false },
     );
 
-    expect(result.decision).toBe("local");
     expect(result.upload).toBe(true);
     expect(result.state).toBe(local);
   });
@@ -125,7 +127,6 @@ describe("cloud reconciliation", () => {
     );
 
     expect(local.revision).toBe(remote.revision);
-    expect(result.decision).toBe("conflict");
     expect(result.state.activeSession.readingDate).toBe("2026-08-04");
     expect(result.state.activeSession.completedCounts.acts).toBe(0);
     expect(result.state.revision).toBe(2);
@@ -141,11 +142,7 @@ describe("cloud reconciliation", () => {
       { chooseConflict: () => "local", preferExistingRemote: false },
     );
 
-    expect(result).toEqual({
-      state: remote,
-      decision: "remote",
-      upload: false,
-    });
+    expect(result).toEqual({ state: remote, upload: false });
   });
 
   it("uploads a same-revision migration", () => {
@@ -156,11 +153,7 @@ describe("cloud reconciliation", () => {
       { chooseConflict: () => "remote", preferExistingRemote: false },
     );
 
-    expect(migrated).toEqual({
-      state: remote,
-      decision: "same",
-      upload: true,
-    });
+    expect(migrated).toEqual({ state: remote, upload: true });
   });
 
   it("honors either explicit choice for divergent equal revisions", () => {
@@ -178,17 +171,12 @@ describe("cloud reconciliation", () => {
       { chooseConflict: () => "remote", preferExistingRemote: false },
     );
 
-    expect(keepLocal.decision).toBe("conflict");
     expect(keepLocal.state.activeSession.completedCounts.gospels).toBe(1);
     expect(keepLocal.state.activeSession.completedCounts.acts).toBe(0);
     expect(keepLocal.state.revision).toBe(2);
     expect(keepLocal.upload).toBe(true);
 
-    expect(keepRemote).toEqual({
-      state: remote,
-      decision: "conflict",
-      upload: false,
-    });
+    expect(keepRemote).toEqual({ state: remote, upload: false });
   });
 
   it("keeps an existing cloud profile ahead of guest-derived local progress", () => {
@@ -203,11 +191,7 @@ describe("cloud reconciliation", () => {
     );
 
     expect(guestDerived.revision).toBeGreaterThan(remote.revision);
-    expect(result).toEqual({
-      state: remote,
-      decision: "remote",
-      upload: false,
-    });
+    expect(result).toEqual({ state: remote, upload: false });
   });
 
   it("treats divergent additional progress as a conflict instead of merging counts", () => {

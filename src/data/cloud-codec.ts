@@ -23,7 +23,7 @@ import { normalizeReadingState } from "../domain/backup.js";
 const LEGACY_CLOUD_SCHEMA_VERSION = 1;
 const MASK_CLOUD_SCHEMA_VERSION = 2;
 const COUNTS_CLOUD_SCHEMA_VERSION = 3;
-export const CLOUD_SCHEMA_VERSION = 4;
+const CLOUD_SCHEMA_VERSION = 4;
 export const MAX_CLOUD_HISTORY_SESSIONS = MAX_READING_HISTORY_SESSIONS;
 export const MAX_ENCODED_CLOUD_BYTES = 850_000;
 
@@ -31,7 +31,7 @@ const COMPLETED_COUNT_RADIX = 36;
 const COMPLETED_COUNT_WIDTH = 2;
 const ENCODED_COMPLETED_COUNTS_LENGTH = LIST_IDS.length * COMPLETED_COUNT_WIDTH;
 
-export interface CloudCurrentDocument {
+interface CloudCurrentDocument {
   readonly schemaVersion: typeof CLOUD_SCHEMA_VERSION;
   readonly revision: number;
   readonly cursorIndexes: readonly number[];

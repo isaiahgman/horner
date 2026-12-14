@@ -21,7 +21,7 @@ export interface ChapterReference {
   readonly label: string;
 }
 
-export interface ReadingList {
+interface ReadingList {
   readonly id: ListId;
   readonly number: number;
   readonly name: string;

@@ -5,7 +5,6 @@
 import type { ReadingState } from "../domain/state.js";
 import type { CloudAccount } from "./cloud-config.js";
 import type { LoadedCloudState } from "./reconcile.js";
-export { isCloudPermissionError } from "./cloud-config.js";
 
 export function observeCloudAccount(listener: (user: CloudAccount | null) => void): () => void {
   let active = true;
