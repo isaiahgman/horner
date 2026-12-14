@@ -33,7 +33,7 @@ with [emulated Firestore usage](firestore-usage.md).
 | App shell | `src/App.tsx` | Own active profile, coordinate async work, persist transitions, navigate, show Settings and manage recovery |
 | Today and History | `src/TodayView.tsx`, `HistoryView.tsx`, `ReadingRows.tsx` | Today owns continuation behavior, History owns day selection and read-only details, both use the same chapter rows |
 | Preferences | `src/PlanPicker.tsx`, `AppearanceSlider.tsx`, `StoragePreference.tsx`, `appearance.ts` | Plan input, browser storage grant and device-local theme |
-| Startup | `src/main.tsx`, `pwa-updates.ts` | Mount React, initialize appearance and manage service worker updates |
+| Startup | `src/main.tsx`, `pwa-updates.ts`, `visible-resume.ts` | Mount React and initialize appearance. App and service worker updates share resume events. Only update checks have a 30-second minimum interval. |
 | Access control | `firestore.rules` | Verified-Google identity and matching-UID enforcement |
 | Deployment | `.github/workflows/deploy-pages.yml` | Verification, Firestore rules deployment, and GitHub Pages publication |
 

@@ -35,18 +35,17 @@ test("the production shell starts without script errors or content-security-poli
   });
 
   await openToday(page);
-  await page.waitForTimeout(750);
-  expect(violations).toEqual([]);
-  expect(scriptErrors).toEqual([]);
   // App startup deliberately falls back to guest when a cloud import rejects.
   // Import that same built module explicitly so a broken vendor split cannot
   // hide behind the guest fallback. This performs no sign-in or cloud write.
-  expect(cloudChunkUrls.size).toBe(1);
+  await expect.poll(() => cloudChunkUrls.size).toBe(1);
   const [cloudChunkUrl] = [...cloudChunkUrls];
-  expect(await page.evaluate(async (url) => {
+  await page.evaluate(async (url) => {
     await import(/* @vite-ignore */ url);
-    return true;
-  }, cloudChunkUrl!)).toBe(true);
+    await navigator.serviceWorker.ready;
+  }, cloudChunkUrl!);
+  expect(violations).toEqual([]);
+  expect(scriptErrors).toEqual([]);
 });
 
 test("manifest and install icons are valid production responses", async ({ page, request }) => {
@@ -140,7 +139,6 @@ test("checks for a service worker update when the app regains focus", async ({ p
 
   await openToday(page);
   await page.evaluate(async () => navigator.serviceWorker.ready);
-  await page.waitForTimeout(250);
 
   const checksBeforeFocus = await page.evaluate(
     () => (window as Window & { __pwaUpdateChecks?: number }).__pwaUpdateChecks ?? 0,

@@ -17,6 +17,7 @@ const harness = vi.hoisted(() => ({
   loadCloud: vi.fn(),
   createCloud: vi.fn(),
   saveCloud: vi.fn(),
+  saveLocal: vi.fn(),
 }));
 
 // Render with React's real state/ref hooks, then run the captured lifecycle
@@ -45,7 +46,7 @@ vi.mock("../src/data/database.js", () => ({
   userReadingStateScope: (uid: string) => `user:${uid}`,
   loadReadingState: harness.load,
   replaceReadingState: harness.replace,
-  saveReadingState: vi.fn(),
+  saveReadingState: harness.saveLocal,
   readPendingGuestAdoption: harness.readAdoption,
   clearPendingGuestAdoption: harness.clearAdoption,
   readExplicitSignInIntent: vi.fn(),
@@ -103,6 +104,7 @@ beforeEach(() => {
   harness.replace.mockResolvedValue(undefined);
   harness.clearAdoption.mockResolvedValue(true);
   harness.saveCloud.mockResolvedValue(undefined);
+  harness.saveLocal.mockResolvedValue(undefined);
 });
 
 export function unmountApp() {
