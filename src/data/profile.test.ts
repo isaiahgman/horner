@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createInitialState, setCompletion } from "../domain/state.js";
+import { createInitialState, setPlannedCompletion } from "../domain/state.js";
 import {
   claimLegacyReadingState, loadReadingState, readLegacyReadingState, readPendingGuestAdoption,
   stagePendingGuestAdoption,
@@ -18,7 +18,7 @@ vi.mock("./database.js", () => ({
 const account = { uid: "a", email: null, emailVerified: true, providerData: [{ providerId: "google.com" }] };
 const profile = accountProfile(account);
 const base = createInitialState(new Date("2026-03-01T12:00:00"));
-const choice = setCompletion(base, "acts", true);
+const choice = setPlannedCompletion(base, "acts", 0, true);
 const pending = { state: choice, claimToken: "a".repeat(32) };
 const options = { choice: null, intent: undefined, mayClaimLegacy: false, isActive: () => true };
 

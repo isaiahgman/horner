@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { parseBackupJson, serializeBackup } from "../src/domain/backup.js";
-import { createInitialState, setCompletion } from "../src/domain/state.js";
+import { createInitialState, setPlannedCompletion } from "../src/domain/state.js";
 import { expectNoPendingGuestWrite, openToday } from "./helpers.js";
 import { installSyntheticAccount } from "./synthetic-account.js";
 
@@ -10,8 +10,8 @@ test.use({ serviceWorkers: "block", timezoneId: "UTC" });
 // The reading engine runs in Node's local timezone. Use the same civil date
 // as the browser, regardless of the test runner's timezone.
 const day = new Date(2026, 9, 2, 12);
-const original = setCompletion(createInitialState(day), "gospels", true);
-const backup = setCompletion(createInitialState(day), "wisdom", true);
+const original = setPlannedCompletion(createInitialState(day), "gospels", 0, true);
+const backup = setPlannedCompletion(createInitialState(day), "wisdom", 0, true);
 const file = {
   name: "synthetic-backup.json",
   mimeType: "application/json",
@@ -39,7 +39,7 @@ test("import waits for the cloud refresh triggered by returning from the file pi
   await expect(page.getByRole("button", { name: "Sign out" })).toBeEnabled();
 
   const chooser = await openImportPicker(page);
-  const newer = setCompletion(setCompletion(original, "acts", true), "psalms", true);
+  const newer = setPlannedCompletion(setPlannedCompletion(original, "acts", 0, true), "psalms", 0, true);
   // Another device has read two chapters. Focus can fire before the file
   // input's change event, while the newer server copy is still in flight.
   await page.evaluate((state) => {

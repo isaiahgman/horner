@@ -6,7 +6,7 @@ import {
   createSession,
   DEFAULT_ROLLOVER_HOUR,
   rolloverIfNeeded,
-  setCompletion,
+  setPlannedCompletion,
 } from "../domain/state.js";
 import {
   type ReconciliationPolicy,
@@ -18,8 +18,8 @@ const NOW = new Date("2026-08-03T12:00:00");
 
 describe("cloud reconciliation", () => {
   it("asks once only for a conflict and checks the reading day after the decision", () => {
-    const local = setCompletion(createInitialState(NOW), "acts", true);
-    const remote = { state: setCompletion(createInitialState(NOW), "gospels", true), needsMigration: false };
+    const local = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
+    const remote = { state: setPlannedCompletion(createInitialState(NOW), "gospels", 0, true), needsMigration: false };
     let now = NOW;
     const chooseConflict = vi.fn(() => {
       now = new Date("2026-08-04T12:00:00");
@@ -43,22 +43,22 @@ describe("cloud reconciliation", () => {
   });
 
   it("keeps newer local progress made while signed out", () => {
-    const remote = setCompletion(createInitialState(NOW), "gospels", true);
-    const local = setCompletion(remote, "acts", true);
+    const remote = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
+    const local = setPlannedCompletion(remote, "acts", 0, true);
     expect(decideReconciliation(local, remote)).toBe("local");
   });
 
   it("restores newer cloud progress after browser storage is cleared", () => {
     const local = createInitialState(NOW);
-    let remote = setCompletion(createInitialState(NOW), "gospels", true);
-    remote = setCompletion(remote, "acts", true);
+    let remote = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
+    remote = setPlannedCompletion(remote, "acts", 0, true);
     expect(decideReconciliation(local, remote)).toBe("remote");
   });
 
   it("restores legacy cloud progress over a genuinely fresh local state", () => {
     const local = createInitialState(NOW);
     const remote = {
-      ...setCompletion(createInitialState(NOW), "gospels", true),
+      ...setPlannedCompletion(createInitialState(NOW), "gospels", 0, true),
       revision: 0,
     };
     expect(decideReconciliation(local, remote)).toBe("remote");
@@ -96,18 +96,18 @@ describe("cloud reconciliation", () => {
 
   it("requires an explicit choice for equal-revision divergent progress", () => {
     const base = createInitialState(NOW);
-    const local = setCompletion(base, "gospels", true);
-    const remote = setCompletion(base, "acts", true);
+    const local = setPlannedCompletion(base, "gospels", 0, true);
+    const remote = setPlannedCompletion(base, "acts", 0, true);
     expect(decideReconciliation(local, remote)).toBe("conflict");
   });
 
   it("recognizes identical copies", () => {
-    const state = setCompletion(createInitialState(NOW), "gospels", true);
+    const state = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
     expect(decideReconciliation(state, state)).toBe("same");
   });
 
   it("rolls over and uploads local progress when no cloud copy exists", () => {
-    const local = setCompletion(createInitialState(NOW), "gospels", true);
+    const local = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
     const result = resolveLoadedCloudState(
       local,
       undefined,
@@ -123,7 +123,7 @@ describe("cloud reconciliation", () => {
   it("compares raw revisions before rolling over the selected copy", () => {
     const base = createInitialState(NOW);
     const local = rolloverIfNeeded(base, new Date("2026-08-04T12:00:00"));
-    const remote = setCompletion(base, "acts", true);
+    const remote = setPlannedCompletion(base, "acts", 0, true);
     const result = resolveLoadedCloudState(
       local,
       { state: remote, needsMigration: false },
@@ -140,7 +140,7 @@ describe("cloud reconciliation", () => {
 
   it("restores a newer remote copy without uploading it again", () => {
     const local = createInitialState(NOW);
-    const remote = setCompletion(local, "acts", true);
+    const remote = setPlannedCompletion(local, "acts", 0, true);
     const result = resolveLoadedCloudState(
       local,
       { state: remote, needsMigration: false },
@@ -155,7 +155,7 @@ describe("cloud reconciliation", () => {
   });
 
   it("uploads a restored remote copy when rollover or migration changes the cloud", () => {
-    const remote = setCompletion(createInitialState(NOW), "gospels", true);
+    const remote = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
     const nextDay = new Date("2026-08-04T12:00:00");
     const rolled = resolveLoadedCloudState(
       createInitialState(NOW),
@@ -181,8 +181,8 @@ describe("cloud reconciliation", () => {
 
   it("honors either explicit choice for divergent equal revisions", () => {
     const base = createInitialState(NOW);
-    const local = setCompletion(base, "gospels", true);
-    const remote = setCompletion(base, "acts", true);
+    const local = setPlannedCompletion(base, "gospels", 0, true);
+    const remote = setPlannedCompletion(base, "acts", 0, true);
     const keepLocal = resolveLoadedCloudState(
       local,
       { state: remote, needsMigration: false },
@@ -208,9 +208,9 @@ describe("cloud reconciliation", () => {
   });
 
   it("keeps an existing cloud profile ahead of guest-derived local progress", () => {
-    const remote = setCompletion(createInitialState(NOW), "acts", true);
-    let guestDerived = setCompletion(createInitialState(NOW), "gospels", true);
-    guestDerived = setCompletion(guestDerived, "psalms", true);
+    const remote = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
+    let guestDerived = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
+    guestDerived = setPlannedCompletion(guestDerived, "psalms", 0, true);
 
     const result = resolveLoadedCloudState(
       guestDerived,
@@ -227,9 +227,9 @@ describe("cloud reconciliation", () => {
   });
 
   it("treats divergent additional progress as a conflict instead of merging counts", () => {
-    const base = setCompletion(createInitialState(NOW), "gospels", true);
+    const base = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
     const local = completeNextAdditionalChapter(base, "gospels", 1);
-    const remote = setCompletion(base, "acts", true);
+    const remote = setPlannedCompletion(base, "acts", 0, true);
 
     expect(local.revision).toBe(remote.revision);
     expect(decideReconciliation(local, remote)).toBe("conflict");

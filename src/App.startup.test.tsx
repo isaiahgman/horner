@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createInitialState, setCompletion, type ReadingState } from "./domain/state.js";
+import { createInitialState, setPlannedCompletion, type ReadingState } from "./domain/state.js";
 import {
   deferred, harness, mountApp, NOW, SCOPE_A, SCOPE_B, USER_A, USER_B,
 } from "../tests/app-harness.js";
@@ -40,7 +40,7 @@ function hasOpenError(): boolean {
 describe("failed profile reads", () => {
   it.each([null, USER_A])("preserves durable progress and blocks refresh writes for %j", async (user) => {
     const scope = user ? SCOPE_A : "guest";
-    const saved = setCompletion(createInitialState(NOW), "acts", true);
+    const saved = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
     records.set(scope, saved);
     harness.load.mockRejectedValue(new Error("synthetic local read failure"));
     // Even an available older cloud copy must not replace unreadable local data.
@@ -63,7 +63,7 @@ describe("failed profile reads", () => {
 
   it.each([null, USER_A])("recovers unchanged saved progress after a successful retry for %j", async (user) => {
     const scope = user ? SCOPE_A : "guest";
-    const saved = setCompletion(createInitialState(NOW), "acts", true);
+    const saved = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
     records.set(scope, saved);
     harness.load.mockRejectedValueOnce(new Error("synthetic transient read failure"));
     harness.loadCloud.mockResolvedValue({ state: saved, needsMigration: false });
@@ -106,7 +106,7 @@ describe("failed profile reads", () => {
     expect(harness.createCloud).not.toHaveBeenCalled();
     expect(harness.saveCloud).not.toHaveBeenCalled();
 
-    const remote = setCompletion(createInitialState(NOW), "acts", true);
+    const remote = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
     harness.loadCloud.mockResolvedValue({ state: remote, needsMigration: false });
     window.dispatchEvent(new Event("online"));
     await vi.waitFor(() => expect(records.get(SCOPE_A)).toEqual(remote));
@@ -116,7 +116,7 @@ describe("failed profile reads", () => {
   });
 
   it("still restores a valid cloud copy when local progress is genuinely absent", async () => {
-    const cloudState = setCompletion(createInitialState(NOW), "gospels", true);
+    const cloudState = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
     harness.loadCloud.mockResolvedValue({ state: cloudState, needsMigration: false });
     const changeAccount = await mountApp();
     changeAccount(USER_A);
@@ -127,7 +127,7 @@ describe("failed profile reads", () => {
   });
 
   it("keeps pending-adoption metadata failures from rewriting an account", async () => {
-    const saved = setCompletion(createInitialState(NOW), "acts", true);
+    const saved = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
     records.set(SCOPE_A, saved);
     harness.readAdoption.mockRejectedValue(new Error("synthetic metadata read failure"));
     const changeAccount = await mountApp();
@@ -141,8 +141,8 @@ describe("failed profile reads", () => {
 
   it("ignores an earlier account's late load after the new account fails to open", async () => {
     const oldLoad = deferred<ReadingState>();
-    const oldState = setCompletion(createInitialState(NOW), "gospels", true);
-    const newState = setCompletion(createInitialState(NOW), "acts", true);
+    const oldState = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
+    const newState = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
     records.set(SCOPE_A, oldState);
     records.set(SCOPE_B, newState);
     harness.load.mockImplementation((scope: string) => scope === SCOPE_A
@@ -165,7 +165,7 @@ describe("failed profile reads", () => {
   it("ignores an earlier account's late cloud response after the new account fails to open", async () => {
     const oldCloud = deferred<{ state: ReadingState; needsMigration: boolean }>();
     const oldState = createInitialState(NOW);
-    const newerCloudState = setCompletion(oldState, "gospels", true);
+    const newerCloudState = setPlannedCompletion(oldState, "gospels", 0, true);
     records.set(SCOPE_A, oldState);
     harness.load.mockImplementation(async (scope: string) => {
       if (scope === SCOPE_B) throw new Error("synthetic new-profile failure");
@@ -190,7 +190,7 @@ describe("failed profile reads", () => {
 
   it.each([null, USER_B])("can open another valid profile after the current one fails: %j", async (user) => {
     const nextScope = user ? SCOPE_B : "guest";
-    const nextState = setCompletion(createInitialState(NOW), "acts", true);
+    const nextState = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
     records.set(nextScope, nextState);
     harness.load.mockImplementation(async (scope: string) => {
       if (scope === SCOPE_A) throw new Error("synthetic account A read failure");

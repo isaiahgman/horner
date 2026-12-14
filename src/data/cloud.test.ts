@@ -34,7 +34,7 @@ vi.mock("firebase/firestore", () => ({
     callback({ get: sdk.transactionGet, set: sdk.transactionSet }),
 }));
 
-import { createInitialState, rolloverIfNeeded, setCompletion } from "../domain/state.js";
+import { createInitialState, rolloverIfNeeded, setPlannedCompletion } from "../domain/state.js";
 import { createCloudStateIfAbsent, loadCloudState, saveCloudState, signInToCloud } from "./cloud.js";
 import { encodeCloudCurrent, encodeCloudSession } from "./cloud-codec.js";
 import { CloudDataError } from "./cloud-config.js";
@@ -80,7 +80,7 @@ describe("cloud document operations", () => {
   });
 
   it.each([2, 3, 4])("loads schema %i with one read and no history query or writes", async (schemaVersion) => {
-    const state = setCompletion(createInitialState(NOW), "gospels", true);
+    const state = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
     const current = encodeCloudCurrent(state);
     const { activeGoal, activeStartList, dailyGoal, activeCompletedCounts, ...shared } = current;
     const document = schemaVersion === 4
@@ -108,7 +108,7 @@ describe("cloud document operations", () => {
 
   it("loads legacy history once without changing the original cloud copy", async () => {
     const state = rolloverIfNeeded(
-      setCompletion(createInitialState(NOW), "gospels", true),
+      setPlannedCompletion(createInitialState(NOW), "gospels", 0, true),
       new Date("2026-10-03T12:00:00Z"),
     );
     const { activeCompletedCounts: _, history: __, activeGoal: _goal, activeStartList: _start,
@@ -135,7 +135,7 @@ describe("cloud document operations", () => {
 
   it("saves one complete recovery document with one write and no preparatory reads", async () => {
     const state = rolloverIfNeeded(
-      setCompletion(createInitialState(NOW), "gospels", true),
+      setPlannedCompletion(createInitialState(NOW), "gospels", 0, true),
       new Date("2026-10-03T12:00:00Z"),
     );
 

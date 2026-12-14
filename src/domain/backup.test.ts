@@ -18,8 +18,7 @@ import {
   MAX_DAILY_GOAL,
   plannedCompletedCount,
   rolloverIfNeeded,
-  setCompletion,
-  setPreviousSessionCompletedCount,
+  setPlannedCompletion,
   setReadingSettings,
   type ListRecord,
   type ReadingState,
@@ -97,21 +96,19 @@ function legacyBackup(state: ReadingState): LegacyMutableBackup {
 
 function stateWithTwoHistorySessions(): ReadingState {
   let state = createInitialState(AUGUST_3);
-  state = setCompletion(state, "gospels", true);
+  state = setPlannedCompletion(state, "gospels", 0, true);
   state = rolloverIfNeeded(state, AUGUST_4);
-  state = setCompletion(state, "acts", true);
+  state = setPlannedCompletion(state, "acts", 0, true);
   return rolloverIfNeeded(state, AUGUST_5);
 }
 
 describe("backup validation", () => {
-  it("restores the same next chapter after a full loop and a corrected count", () => {
-    const first = createInitialState(AUGUST_3);
-    const next = rolloverIfNeeded(first, AUGUST_4);
-    const loop = setPreviousSessionCompletedCount(next, "acts", 28);
-    expect(loop.activeSession.chapters.acts).toBe("acts:1");
-    const corrected = setPreviousSessionCompletedCount(loop, "acts", 29);
-    expect(corrected.activeSession.chapters.acts).toBe("acts:2");
-    expect(parseBackupJson(serializeBackup(corrected), AUGUST_4)).toStrictEqual(corrected);
+  it.each([[28, 1], [29, 2]])("restores the next chapter after reading %i chapters in Acts", (count, next) => {
+    let state = setPlannedCompletion(createInitialState(AUGUST_3), "acts", 0, true);
+    for (let i = 1; i < count; i++) state = completeNextAdditionalChapter(state, "acts", i);
+    const rolled = rolloverIfNeeded(state, AUGUST_4);
+    expect(rolled.activeSession.chapters.acts).toBe(`acts:${next}`);
+    expect(parseBackupJson(serializeBackup(rolled), AUGUST_4)).toStrictEqual(rolled);
   });
 
   it("round-trips a normalized state and accepts a legacy missing revision", () => {
@@ -152,7 +149,7 @@ describe("backup validation", () => {
   });
 
   it("migrates version 2 counts and cursors with no change to progress or revision", () => {
-    const read = setCompletion(createInitialState(AUGUST_3), "gospels", true);
+    const read = setPlannedCompletion(createInitialState(AUGUST_3), "gospels", 0, true);
     const state = rolloverIfNeeded(completeNextAdditionalChapter(read, "gospels", 1), AUGUST_4);
     const backup = mutableBackup(state);
     backup.version = 2;
@@ -186,14 +183,14 @@ describe("backup validation", () => {
     const initial = createInitialState(AUGUST_3, {
       rolloverHour: 4, dailyGoal: 9, preferredBibleUrl: "https://example.com/read",
     });
-    const rotated = rolloverIfNeeded(setCompletion(initial, "gospels", true), AUGUST_4);
-    const read = setCompletion(rotated, "acts", true);
+    const rotated = rolloverIfNeeded(setPlannedCompletion(initial, "gospels", 0, true), AUGUST_4);
+    const read = setPlannedCompletion(rotated, "acts", 0, true);
     const pending = setReadingSettings(read, { ...read.settings, dailyGoal: MAX_DAILY_GOAL });
     const restored = parseBackupJson(serializeBackup(pending), AUGUST_4);
     expect(serializeBackup(restored)).toBe(serializeBackup(pending));
     expect(restored.activeSession).toMatchObject({ goal: 9, startList: 9 });
     // Undoing today's only check doesn't cancel the already scheduled change.
-    const undone = setCompletion(restored, "acts", false);
+    const undone = setPlannedCompletion(restored, "acts", 0, false);
     expect(parseBackupJson(serializeBackup(undone), AUGUST_4)).toStrictEqual(undone);
     const next = rolloverIfNeeded(restored, AUGUST_5);
     expect(next.activeSession.goal).toBe(MAX_DAILY_GOAL);
@@ -202,7 +199,7 @@ describe("backup validation", () => {
   });
 
   it("caps older schema 3 plans without losing reads, previous goals, or revision", () => {
-    let read = setCompletion(createInitialState(AUGUST_3), "gospels", true);
+    let read = setPlannedCompletion(createInitialState(AUGUST_3), "gospels", 0, true);
     for (let i = 1; i < 12; i++) read = completeNextAdditionalChapter(read, "gospels", i);
     const backup = mutableBackup(rolloverIfNeeded(read, AUGUST_4));
     backup.history[0]!.goal = 100;
@@ -229,7 +226,7 @@ describe("backup validation", () => {
   it.each([[100, 4, 30, 4], [4, 31, 4, 30]])(
     "caps an active goal of %i independently of a pending goal of %i",
     (active, pending, expectedActive, expectedPending) => {
-      const backup = mutableBackup(setCompletion(createInitialState(AUGUST_3), "gospels", true));
+      const backup = mutableBackup(setPlannedCompletion(createInitialState(AUGUST_3), "gospels", 0, true));
       backup.activeSession.goal = active;
       backup.settings.dailyGoal = pending;
       const restored = parseValue(backup);
@@ -309,7 +306,7 @@ describe("backup validation", () => {
 
   it("can restore today's progress immediately after moving the boundary later", () => {
     const morning = new Date("2026-08-03T06:30:00");
-    const read = setCompletion(createInitialState(morning), "gospels", true);
+    const read = setPlannedCompletion(createInitialState(morning), "gospels", 0, true);
     const changed = setReadingSettings(read, { rolloverHour: 9 });
     const restored = parseBackupJson(serializeBackup(changed), morning);
     expect(restored).toEqual(changed);
@@ -389,7 +386,7 @@ describe("backup validation", () => {
 
   it("round-trips additional reading and validates its full transition count", () => {
     let state = createInitialState(AUGUST_3);
-    state = setCompletion(state, "gospels", true);
+    state = setPlannedCompletion(state, "gospels", 0, true);
     state = completeNextAdditionalChapter(state, "gospels", 1);
     state = completeNextAdditionalChapter(state, "gospels", 2);
     state = rolloverIfNeeded(state, AUGUST_4);
@@ -429,7 +426,7 @@ describe("backup validation", () => {
       cursors,
       activeSession: createSession(initial.activeSession.readingDate, cursors),
     };
-    state = setCompletion(state, "acts", true);
+    state = setPlannedCompletion(state, "acts", 0, true);
     state = rolloverIfNeeded(state, AUGUST_4);
     expect(parseBackupJson(serializeBackup(state), AUGUST_5)).toEqual(state);
   });

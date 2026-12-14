@@ -1,14 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { createInitialState, setCompletion, setDailyGoal } from "../src/domain/state.js";
+import { createInitialState, setPlannedCompletion, setDailyGoal } from "../src/domain/state.js";
 import { openToday } from "./helpers.js";
 import { installSyntheticAccount } from "./synthetic-account.js";
 
 test.use({ serviceWorkers: "block", timezoneId: "UTC" });
 
 const day = new Date(2026, 10, 3, 12);
-const alice = setCompletion(createInitialState(day, { rolloverHour: 4, dailyGoal: 6 }), "gospels", true);
-const bob = setCompletion(createInitialState(day, { rolloverHour: 4, dailyGoal: 8 }), "pentateuch", true);
+const alice = setPlannedCompletion(createInitialState(day, { rolloverHour: 4, dailyGoal: 6 }), "gospels", 0, true);
+const bob = setPlannedCompletion(createInitialState(day, { rolloverHour: 4, dailyGoal: 8 }), "pentateuch", 0, true);
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const profiles = (page: Page) => page.evaluate(() => ({
@@ -52,7 +52,7 @@ test("two readers on one browser keep their own goals, cloud saves and local gue
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
   await expect(page.getByRole("checkbox", { name: "Mark unread: Matthew 1" })).toBeChecked();
   await page.getByRole("checkbox", { name: "Mark read: Romans 1" }).click();
-  const savedAlice = setCompletion(alice, "romansToHebrews", true);
+  const savedAlice = setPlannedCompletion(alice, "romansToHebrews", 0, true);
   await expect.poll(() => profiles(page)).toEqual({ alice: savedAlice, bob, unauthorizedAccess: null });
   await signOut(page);
 
@@ -60,7 +60,7 @@ test("two readers on one browser keep their own goals, cloud saves and local gue
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
   await expect(page.getByRole("checkbox", { name: "Mark unread: Genesis 1" })).toBeChecked();
   await page.getByRole("checkbox", { name: "Mark read: Psalm 1" }).click();
-  const savedBob = setCompletion(bob, "psalms", true);
+  const savedBob = setPlannedCompletion(bob, "psalms", 0, true);
   await expect.poll(() => profiles(page)).toEqual({ alice: savedAlice, bob: savedBob, unauthorizedAccess: null });
   await signOut(page);
 
@@ -108,7 +108,7 @@ test("a late write failure cannot lock a new reader or copy guest progress into 
   await page.getByRole("checkbox", { name: "Mark read: Job 1" }).click();
   await expect.poll(() => profiles(page)).toEqual({
     alice,
-    bob: setCompletion(createInitialState(day), "wisdom", true),
+    bob: setPlannedCompletion(createInitialState(day), "wisdom", 0, true),
     unauthorizedAccess: null,
   });
   await signOut(page);
@@ -138,5 +138,5 @@ test("a failed device edit waits for a successful retry before cloud backup", as
   await button(page, "Retry cloud").click();
   await expect(page.getByRole("button", { name: /Cloud saved/ })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  expect((await profiles(page)).alice).toEqual(setCompletion(alice, "romansToHebrews", true));
+  expect((await profiles(page)).alice).toEqual(setPlannedCompletion(alice, "romansToHebrews", 0, true));
 });

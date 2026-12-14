@@ -4,7 +4,7 @@ import { devices, expect, test } from "@playwright/test";
 
 import { expectNoHorizontalOverflow, openToday } from "./helpers.js";
 import { parseBackupJson } from "../src/domain/backup.js";
-import { createInitialState, setCompletion } from "../src/domain/state.js";
+import { createInitialState, setPlannedCompletion } from "../src/domain/state.js";
 
 const STARTING_CHAPTERS = [
   "Matthew 1",
@@ -363,7 +363,7 @@ test.describe("portable backup recovery", () => {
       expect(safetyDownload.suggestedFilename()).toContain("-before-import.json");
       expect(safetyPath).toBeTruthy();
       expect(parseBackupJson(await readFile(safetyPath!, "utf8"), assertionDay))
-        .toEqual(setCompletion(createInitialState(assertionDay), "wisdom", true));
+        .toEqual(setPlannedCompletion(createInitialState(assertionDay), "wisdom", 0, true));
       await expect(restoredPage.getByText("Backup restored.")).toBeVisible();
 
       await restoredPage.reload({ waitUntil: "domcontentloaded" });
