@@ -76,3 +76,29 @@ it("catches implicit JSX imports, Vite globs and untracked root paths", () => {
   expect(issues.join("\n")).toContain("glob dependencies");
   expect(issues.join("\n")).toContain("outside the production");
 });
+
+it("rejects captured clocks and randomness before they can be called through aliases", () => {
+  const { issues } = inspect({
+    "domain/time.ts": `
+      const clock = Date.now;
+      const sample = Math["random"];
+      const { now: read } = Date;
+      const { random } = Math;
+      clock(); sample(); read(); random();
+    `,
+  });
+  expect(issues.filter(issue => issue.includes("pass time"))).toHaveLength(4);
+});
+
+it("allows deterministic Date and Math operations and unrelated properties", () => {
+  const { issues } = inspect({
+    "domain/time.ts": `
+      const { floor } = Math;
+      const epoch = Date.UTC(2026, 7, 3);
+      const { now } = inputs;
+      const value = tools.random(seed);
+      new Date(epoch);
+    `,
+  });
+  expect(issues).toEqual([]);
+});
