@@ -118,7 +118,7 @@ describe("daily chapter plans", () => {
   it("rotates once on a partial day, leaves unread cursors alone and holds the plan on empty days", () => {
     const initial = start(3);
     expect(() => setCompletion(initial, "acts", true)).toThrow(/outside/);
-    const partial = completeNextAdditionalChapter(setCompletion(initial, "pentateuch", true), "pentateuch");
+    const partial = completeNextAdditionalChapter(setCompletion(initial, "pentateuch", true), "pentateuch", 1);
     expect(plannedCompletedCount(partial.activeSession)).toBe(1);
     const next = rolloverIfNeeded(partial, day(8));
     expect(next.history).toEqual([partial.activeSession]);
@@ -135,7 +135,7 @@ describe("daily chapter plans", () => {
     let state = start(15);
     for (const id of LIST_IDS) state = setCompletion(state, id, true);
     state = setPlannedCompletion(state, "gospels", 1, true);
-    state = completeNextAdditionalChapter(state, "gospels");
+    state = completeNextAdditionalChapter(state, "gospels", 2);
     expect(totalCompletedCount(state.activeSession)).toBe(12);
     expect(plannedCompletedCount(state.activeSession)).toBe(11);
     expect(extraCount(state.activeSession)).toBe(1);
@@ -295,7 +295,7 @@ describe("daily chapter plans", () => {
   it("preserves a legacy goal in history and caps it only on reactivation without losing progress", () => {
     let state = start(30);
     for (let offset = 0; offset < 3; offset++) state = setPlannedCompletion(state, "gospels", offset, true);
-    for (let count = 4; count <= 10; count++) state = completeNextAdditionalChapter(state, "gospels");
+    for (let count = 4; count <= 10; count++) state = completeNextAdditionalChapter(state, "gospels", count - 1);
     const archived = { ...state.activeSession, goal: LEGACY_MAX_DAILY_GOAL };
     const rolled = { ...rolloverIfNeeded(state, day(2)), history: [archived] };
     expect(plannedCompletedCount(archived)).toBe(10);
@@ -345,9 +345,9 @@ describe("reading state machine", () => {
 
     for (const listId of LIST_IDS) state = setCompletion(state, listId, true);
     for (let index = 0; index < 20; index += 1) {
-      state = completeNextAdditionalChapter(state, "gospels");
+      state = completeNextAdditionalChapter(state, "gospels", index + 1);
     }
-    state = completeNextAdditionalChapter(state, "acts");
+    state = completeNextAdditionalChapter(state, "acts", 1);
 
     expect(plannedCompletedCount(state.activeSession)).toBe(10);
     expect(totalCompletedCount(state.activeSession)).toBe(31);
@@ -372,7 +372,7 @@ describe("reading state machine", () => {
 
   it("guards append, duplicate invocation, suffix undo, and core uncheck", () => {
     const initial = createInitialState(localDate("2026-08-03T12:00:00"));
-    expect(() => completeNextAdditionalChapter(initial, "gospels")).toThrow(
+    expect(() => completeNextAdditionalChapter(initial, "gospels", 0)).toThrow(
       /Complete the core chapter/,
     );
 
@@ -389,7 +389,7 @@ describe("reading state machine", () => {
     const undone = undoLastAdditionalChapter(withExtra, "gospels", 2);
     expect(undone.activeSession.completedCounts.gospels).toBe(1);
     expect(undone.revision).toBe(withExtra.revision + 1);
-    expect(undoLastAdditionalChapter(undone, "gospels")).toBe(undone);
+    expect(undoLastAdditionalChapter(undone, "gospels", 1)).toBe(undone);
     expect(setCompletion(undone, "gospels", false).activeSession.completedCounts.gospels)
       .toBe(0);
   });
@@ -416,7 +416,7 @@ describe("reading state machine", () => {
         },
       },
     };
-    expect(() => completeNextAdditionalChapter(atLimit, "gospels")).toThrow(
+    expect(() => completeNextAdditionalChapter(atLimit, "gospels", MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION)).toThrow(
       /limit has been reached/,
     );
     expect(() => completeNextAdditionalChapter(atLimit, "acts", -1)).toThrow(
@@ -476,8 +476,8 @@ describe("reading state machine", () => {
     state = setCompletion(state, "acts", true);
     expect([1, 2, 3].map((offset) => chapterAtOffset(state.activeSession, "acts", offset).label))
       .toEqual(["Acts 1", "Acts 2", "Acts 3"]);
-    state = completeNextAdditionalChapter(state, "acts");
-    state = completeNextAdditionalChapter(state, "acts");
+    state = completeNextAdditionalChapter(state, "acts", 1);
+    state = completeNextAdditionalChapter(state, "acts", 2);
 
     const next = rolloverIfNeeded(state, localDate("2026-08-04T12:00:00"));
     expect(next.activeSession.chapters.acts).toBe("acts:3");
@@ -616,8 +616,8 @@ describe("reading state machine", () => {
   it("corrects the latest session's full count and recalculates its successor", () => {
     let state = createInitialState(localDate("2026-08-03T12:00:00"));
     state = setCompletion(state, "gospels", true);
-    state = completeNextAdditionalChapter(state, "gospels");
-    state = completeNextAdditionalChapter(state, "gospels");
+    state = completeNextAdditionalChapter(state, "gospels", 1);
+    state = completeNextAdditionalChapter(state, "gospels", 2);
     state = rolloverIfNeeded(state, localDate("2026-08-04T12:00:00"));
     expect(state.activeSession.chapters.gospels).toBe("matthew:4");
 
@@ -641,7 +641,7 @@ describe("reading state machine", () => {
   it("guards core and count-aware previous-session corrections", () => {
     let state = createInitialState(localDate("2026-08-03T12:00:00"));
     state = setCompletion(state, "gospels", true);
-    state = completeNextAdditionalChapter(state, "gospels");
+    state = completeNextAdditionalChapter(state, "gospels", 1);
     state = rolloverIfNeeded(state, localDate("2026-08-04T12:00:00"));
 
     expect(() => setPreviousSessionCompletion(state, "gospels", false)).toThrow(
@@ -686,7 +686,7 @@ describe("reading state machine", () => {
 
   it("applies an earlier start once without rewinding when moved later again", () => {
     const now = localDate("2026-08-03T03:15:00");
-    const read = completeNextAdditionalChapter(setCompletion(createInitialState(now), "gospels", true), "gospels");
+    const read = completeNextAdditionalChapter(setCompletion(createInitialState(now), "gospels", true), "gospels", 1);
     const earlier = rolloverIfNeeded(setReadingSettings(read, { rolloverHour: 2 }), now);
     expect(earlier.history).toEqual([read.activeSession]);
     expect(earlier.activeSession.chapters.gospels).toBe("matthew:3");

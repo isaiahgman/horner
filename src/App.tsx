@@ -904,29 +904,18 @@ export function App() {
     }
   };
 
-  const completeAdditional = (listId: ListId, expectedCompletedCount: number) => {
+  const updateAdditional = (listId: ListId, checked: boolean, expectedCount: number) => {
     const current = prepareTodayMutation();
     if (!current) return;
     try {
-      const next = completeNextAdditionalChapter(current, listId, expectedCompletedCount);
+      const change = checked ? completeNextAdditionalChapter : undoLastAdditionalChapter;
+      const next = change(current, listId, expectedCount);
       if (next === current) return;
       persistState(next);
       setNotice(null);
     } catch (error) {
-      setReadingNotice(error instanceof Error ? error.message : "That chapter could not be marked read.");
-    }
-  };
-
-  const undoAdditional = (listId: ListId, expectedCompletedCount: number) => {
-    const current = prepareTodayMutation();
-    if (!current) return;
-    try {
-      const next = undoLastAdditionalChapter(current, listId, expectedCompletedCount);
-      if (next === current) return;
-      persistState(next);
-      setNotice(null);
-    } catch (error) {
-      setReadingNotice(error instanceof Error ? error.message : "That reading could not be undone.");
+      const fallback = checked ? "That chapter could not be marked read." : "That reading could not be undone.";
+      setReadingNotice(error instanceof Error ? error.message : fallback);
     }
   };
 
@@ -1188,8 +1177,7 @@ export function App() {
             interactive={!reconciling}
             continuation={continuation}
             updateToday={updateToday}
-            completeAdditional={completeAdditional}
-            undoAdditional={undoAdditional}
+            updateAdditional={updateAdditional}
           />
         )}
 
