@@ -147,5 +147,6 @@ recovery, see the [release safety runbook](docs/release-safety.md).
 
 - [Product specification](docs/product-spec.md): reading behavior and acceptance criteria
 - [Architecture and operations](docs/architecture.md): state flow, persistence, testing, and deployment
+- [AI development with pstack](docs/pstack.md) and [verification skill](.agents/skills/verify-horner/SKILL.md)
 - [Maintenance guide](docs/maintenance.md) and [failure matrix](docs/failure-matrix.md)
 - [History benchmarks](docs/performance.md) and [Firestore usage](docs/firestore-usage.md)
