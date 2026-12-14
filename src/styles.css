@@ -325,10 +325,6 @@ main {
   color: var(--ink);
 }
 
-.reading-summary strong {
-  color: var(--ink);
-}
-
 .quiet-note {
   margin: 20px auto 4px;
   max-width: 40ch;
@@ -342,16 +338,31 @@ main {
   border-top: 1px solid var(--line);
 }
 
-.chapter-row {
+.chapter-row, .additional-row {
   position: relative;
   display: grid;
-  grid-template-columns: var(--check-column) minmax(0, 1fr) var(--action-column);
   align-items: center;
+}
+
+.chapter-row {
+  grid-template-columns: var(--check-column) minmax(0, 1fr) var(--action-column);
   min-height: 68px;
   padding-block: 10px;
 }
 
-.chapter-row.is-complete .chapter-copy a {
+.additional-row {
+  grid-template-columns: var(--check-column) minmax(0, 1fr) 44px;
+  min-height: 62px;
+  padding-block: 7px;
+  border-top: 1px solid var(--line);
+}
+
+.additional-check:disabled {
+  opacity: .46;
+}
+
+.chapter-row.is-complete .chapter-copy a,
+.additional-row.is-complete .additional-copy a {
   color: var(--muted);
 }
 
@@ -488,24 +499,6 @@ main {
   flex: none;
   color: var(--muted);
   font-size: 13px;
-}
-
-.additional-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: var(--check-column) minmax(0, 1fr) 44px;
-  min-height: 62px;
-  align-items: center;
-  padding-block: 7px;
-  border-top: 1px solid var(--line);
-}
-
-.additional-row:not(.is-actionable) .additional-check {
-  opacity: .46;
-}
-
-.additional-row.is-complete .additional-copy a {
-  color: var(--muted);
 }
 
 .loop-note {
@@ -1157,7 +1150,7 @@ button.history-card small { display: block; color: var(--muted); font-size: 13px
   stroke-width: 1.5;
 }
 
-.bottom-nav button.active {
+.bottom-nav button[aria-current] {
   color: var(--ink);
   font-weight: 620;
 }
@@ -1290,13 +1283,11 @@ button.history-card small { display: block; color: var(--muted); font-size: 13px
   .session-heading h2 { font-size: 30px; }
   .session-heading p { margin-top: 4px; font-size: 13px; }
   .books-link { margin-top: 10px; font-size: 13px; }
-  .engraving { max-width: min(48vh, 100%); }
+  .engraving { max-width: min(48vh, 100%); justify-self: end; }
   .reading-progress { margin: 14px auto 8px; }
   .chapter-row { min-height: 58px; padding-block: 4px; }
-  .bottom-nav { --rim: 3px; }
+  .bottom-nav { --rim: 3px; bottom: calc(6px + env(safe-area-inset-bottom)); }
   .bottom-nav button { min-height: 44px; }
-  .bottom-nav { bottom: calc(6px + env(safe-area-inset-bottom)); }
-  .engraving { justify-self: end; }
 }
 
 @media (min-width: 460px) and (max-width: 599px) and (max-height: 450px) {

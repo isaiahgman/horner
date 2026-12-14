@@ -10,7 +10,7 @@ import {
   type ReadingSession,
 } from "./domain/state.js";
 import { Engraving } from "./Engraving.js";
-import { AdditionalChapterRow, SessionRows } from "./ReadingRows.js";
+import { ChapterRow, SessionRows } from "./ReadingRows.js";
 import { formatDate, formatHour } from "./reading-format.js";
 
 function initialAdditionalRevealCount(completedAdditional: number): number {
@@ -180,23 +180,17 @@ function AdditionalReadingPanel({
         </button>
       )}
 
-      <div className="additional-list" id={`${panelId}-chapters`}>
-        {offsets.map((offset) => {
-          const checked = offset < completed;
-          const isLatestCompleted = checked && offset === completed - 1;
-          const isNext = !checked && offset === completed;
-          return (
-            <AdditionalChapterRow
-              key={offset}
-              session={session}
-              listId={listId}
-              offset={offset}
-              checked={checked}
-              interactive={interactive && (isLatestCompleted || isNext)}
-              onChange={(nextChecked) => updateAdditional(listId, nextChecked, completed)}
-            />
-          );
-        })}
+      <div id={`${panelId}-chapters`}>
+        {offsets.map((offset) => (
+          <ChapterRow
+            key={offset}
+            session={session}
+            listId={listId}
+            offset={offset}
+            interactive={interactive}
+            onChange={(nextChecked) => updateAdditional(listId, nextChecked, completed)}
+          />
+        ))}
       </div>
 
       {canRevealNextBatch && (
@@ -273,7 +267,7 @@ export function TodayView({
           <span><strong>{todayCompleted}</strong> of {goal}</span>
         </div>
       </div>
-      <div className="readings">
+      <div>
         <SessionRows
           session={session}
           interactive={interactive}
