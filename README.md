@@ -1,79 +1,68 @@
 # Horner
 
-A local-first, phone-first companion for Professor Grant Horner's Ten Lists
-Bible Reading System. Choose 1–30 chapters a day. The default is one from
-each of ten lists. Only completed reading advances a list, so skipped days
-never create a backlog. Extra reading counts separately.
+[**Open Next Ten**](https://isaiahgman.github.io/horner/) · [How the plan works](docs/product-spec.md#core-model) · [Recover progress](docs/recovery.md) · [Development](#development)
 
-**Live app:** [isaiahgman.github.io/horner](https://isaiahgman.github.io/horner/)
+Next Ten is a phone-friendly tracker for Professor Grant Horner’s Ten Lists
+Bible Reading System. Choose **1–30 chapters a day** and check off what you
+read. Each list remembers its own place.
+
+At the default goal, read Matthew 1 and 2 on Friday and leave Genesis 1
+unchecked. Come back on Monday and you’ll see **Matthew 3** and **Genesis 1**.
+Skipping the weekend creates no catch-up work.
 
 ## Start reading
 
-Open the live app in Safari or Chrome. Use **Add to Home Screen** to install the
-PWA, which works offline after its first successful load. Reading needs no
-account; a verified Google sign-in adds cloud recovery and cross-device sync.
-New profiles start at Day 1, while existing progress is preserved.
+1. Pick a daily goal and tap **Start reading**. No account required.
+2. In **Today**, tap a chapter to open the passage on ESV.org, or use your
+   own Bible. Check the box when you finish. The rows stay put until the
+   next reading day, which starts at 4 a.m. local time by default.
+3. Finish a list’s planned chapters to unlock **More**. Extra chapters count
+   separately and advance that list. **History** shows past days read-only.
 
-On the welcome screen, tap or slide between **Dark** and **Light** to
-preview either appearance without losing your chapter choice. Your browser
-remembers the selection. In **Settings → Appearance**, slide between
-**Dark**, **Light** and **System**. System follows your device's theme.
+| Daily goal | What appears in Today |
+| --- | --- |
+| 2 | Lists 1 and 2, then 3 and 4 on the next day you read |
+| 10 (default) | One chapter from each list |
+| 15 | Two chapters from five lists and one from the others. The groups swap after a day with reading. |
+| 30 | Three consecutive chapters per list |
 
-Choose **2** to read from lists 1 and 2, then 3 and 4 on the next day
-you read. Choose **15** for two chapters each from the first five lists
-and one from every other list. The groups swap after each day with reading.
-At 30, each list gets three chapters. You can always read more using **More**.
+Use **Settings → Change daily chapters** to adjust your pace. A new goal
+applies immediately on an untouched day. After your first checkmark it starts
+on the next reading day. You can also change the start hour and choose
+Dark, Light or System appearance.
 
-To adjust your goal, open **Settings → Change daily chapters**, choose a
-preset or enter a custom number, then tap **Save changes**. If you have
-already read something today, the new goal starts on your next reading day.
-Otherwise it applies immediately.
-
-Tap a chapter to read that passage on ESV.org in a new tab. The separate
-**Apple Books** link on Today opens Crossway’s [ESV Reader’s Bible (Ebook)](https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322).
-Tap **Read** there if prompted and use the book’s contents to find the chapter.
+Use **Add to Home Screen** to install the app. After the first successful
+load, you can track reading offline. Opening passages on ESV.org requires
+internet access. The [Apple Books shortcut](https://books.apple.com/us/book/esv-readers-bible-ebook/id943512322)
+opens Crossway’s ESV Reader’s Bible.
 
 ## Your progress
 
-- Reading saves immediately to IndexedDB. Guest progress and each Google
-  account have separate local profiles; signing out hides account progress
-  without deleting it. Google sign-in from the welcome screen uses the chosen
-  plan for a new account and resumes an existing account. In Settings, select
-  **Use guest progress for a new account** to copy this browser’s guest plan and
-  progress only if that Google account has no local or cloud copy. Leave it
-  unchecked on a shared device to start a separate account at the default pace.
-- When signing in for the first time on a device, connect to the internet
-  so Next Ten can check for an existing plan. If setup stalls, use **Retry
-  cloud** or sign out to read as a guest. Established plans work offline.
-- Signed-in sync checks Firestore on authentication, focus/resume, and reconnect.
-  The newer revision wins; different copies at the same revision require your
-  choice. Avoid editing the same account on two offline devices at once.
-- If another tab saves first, select **Reload** to reopen that progress,
-  then retry your change. Refresh all open tabs after updating the app.
-- If tabs close with different unsaved changes, **Choose a reading copy**
-  lets you compare them, download backups and choose where to continue.
-  **Settings → Recovered copies** keeps those backups on this device for
-  the same guest or account. Download any you want to keep before clearing
-  browser data. You can delete a copy without changing your reading.
-- Clearing browser data removes the local copy. Successfully synced progress
-  can be restored by signing in with the same Google account. Guest-only or
-  unsynced changes can be lost. Export JSON for an independent backup. Review
-  the backup preview before selecting **Restore**. Restore and reset download
-  a safety copy before changing progress.
-- Local profiles are not encrypted against someone using the same browser or
-  OS profile. Use a separate profile on shared or untrusted devices.
+**On this device.** The browser saves edits locally. Guests and each Google
+account have separate profiles. Signing out hides the account copy and keeps
+it on the device. Use separate browser profiles on shared devices.
 
-To check a save, open **Settings → Backup and storage → Diagnostics**.
-The last sync time applies to this session. If the device cannot save,
-export your progress before closing.
+**Across devices.** Connect to the internet for first sign-in. To copy guest
+progress, select **Use guest progress for a new account** in Settings, then
+**Sign in with Google**. Existing accounts keep their own plans. The guest
+copy stays on this device. Wait for **Cloud saved** before switching devices.
+Opening Today on a later day won’t overwrite a checkmark on another device.
 
-See [sync details](docs/architecture.md#local-and-cloud-lifecycle) and the
-[reading-data recovery guide](docs/recovery.md).
+**If copies disagree.** Avoid editing on two offline devices. Different
+copies at the same revision prompt you to choose. A higher revision can
+replace independent edits. If another tab saves first, reload before
+retrying. See [how to recover competing copies](docs/failure-matrix.md#what-happens-if-two-devices-diverge).
+
+**Keep a backup.** In **Settings → Backup and storage**, use **Export JSON
+backup** before clearing browser data or replacing a plan. Clearing data
+can erase guest and unsynced progress. Import shows a preview. Restore and
+reset download a safety copy. If saving fails, check **Diagnostics** and
+export before closing. See the [recovery guide](docs/recovery.md).
 
 ## Development
 
-Use Node.js 22.12 or newer in the Node 22 LTS line, matching CI. The rules suite also needs Java 21 and Firebase CLI
-15.26.0 (`npm install --global firebase-tools@15.26.0`).
+Use Node.js 22.12 or later in the 22.x line. The app uses React, TypeScript,
+Vite, IndexedDB and optional Firebase Authentication and Firestore.
 
 ```sh
 npm ci
@@ -81,58 +70,34 @@ npm run check
 npm run dev
 ```
 
-`npm run check` validates production import boundaries and cycles, verifies
-the [dependency graph](docs/dependencies.md), type-checks source and tests,
-and runs Vitest. After a production import change, run `npm run graph` and
-review the diagram diff. See [where to make changes](docs/architecture.md#system-shape)
-and the [architectural audit](docs/architecture-audit.md).
+The check covers types, Vitest and [module boundaries](docs/dependencies.md).
+After changing imports, run `npm run graph` and review the diff.
 
-Before publishing a code change, also run the production build and browser
-suite:
+For browser and emulator checks, install Java 21, Firebase CLI 15.26.0 and
+OpenSSL. Use synthetic profiles.
 
 ```sh
 npm run build
 npx playwright install chromium webkit
 npm run test:e2e
 npm run test:e2e:webkit
-npm run test:rules # requires Java 21
+npm run test:rules
 ```
 
-[PR verification](docs/architecture.md#pull-request-verification) checks
-the production bundle on Chromium (Pixel 7) and WebKit (iPhone 13) with real
-local storage. WebKit needs OpenSSL for disposable HTTPS. Its offline test
-simulates an origin outage. Physical iPhone Safari and airplane mode still
-need a device check. Use [guest QA](docs/qa-preview-build.md) for synthetic
-UI review and [the live check](docs/release-safety.md#after-deploying) after
-deployment.
-
-Pushing `main` runs the complete production pipeline: verification, a
-rules-only Firestore deployment, and then GitHub Pages publication. The hosted
-files contain no personal reading data. Firestore documents live under the
-signed-in user's UID; [Firestore rules](firestore.rules) require a verified
-Google identity and prevent access to another account's progress.
+The browser suites use mobile Chromium and WebKit. Check installed Safari
+and airplane mode on a physical device separately. See [guest QA](docs/qa-preview-build.md)
+and [PR verification](docs/architecture.md#pull-request-verification).
 
 ## Hosting and security
 
-The Firebase project `horner-next-ten-isaiah` stays on the free Spark plan.
-Public Firebase web configuration identifies the project; it does not grant
-database access. Never commit service-account keys or other secrets.
+Merging to `main` verifies the build, deploys [Firestore rules](firestore.rules)
+and publishes GitHub Pages. The rules require a verified Google identity
+and restrict each reader to their own data. Keep secrets out of Git. Stay on
+the free Spark plan. [Shared quotas](docs/firestore-usage.md) can interrupt sync.
 
-Spark has finite, project-wide quotas shared by all readers; exhausting them
-can temporarily interrupt cloud sync. Do not attach billing or add paid Google
-Cloud services, Functions, or phone authentication. No nightly job is needed:
-reading-day rollover happens when the app opens or resumes.
+## Project guides
 
-See the [security and quota boundaries](docs/architecture.md#free-tier-and-security-boundaries)
-and [production deployment guide](docs/architecture.md#production-deployment)
-for credential setup, rotation, and the rules-only bootstrap fallback.
-For small releases, frontend-only rollback, and the distinction from data
-recovery, see the [release safety runbook](docs/release-safety.md).
-
-## More detail
-
-- [Product specification](docs/product-spec.md): reading behavior and acceptance criteria
-- [Architecture and operations](docs/architecture.md): state flow, persistence, testing, and deployment
-- [AI development with pstack](docs/pstack.md) and [verification skill](.agents/skills/verify-horner/SKILL.md)
-- [Maintenance guide](docs/maintenance.md) and [failure matrix](docs/failure-matrix.md)
-- [History benchmarks](docs/performance.md) and [Firestore usage](docs/firestore-usage.md)
+- [Product specification](docs/product-spec.md) and [design decisions](docs/decisions.md)
+- [Architecture](docs/architecture.md), [profile lifecycle](docs/lifecycle.md) and [failure tests](docs/failure-matrix.md)
+- [Working with pstack](docs/pstack.md) and [verifying a change](.agents/skills/verify-horner/SKILL.md)
+- [Maintenance](docs/maintenance.md), [performance](docs/performance.md) and [release safety](docs/release-safety.md)

@@ -1,6 +1,9 @@
 {
   "name": "horner",
   "private": true,
+  "description": "Next Ten tracks daily reading across Professor Grant Horner’s ten Bible lists, with offline progress, optional Google sync and JSON backups.",
+  "homepage": "https://isaiahgman.github.io/horner/",
+  "repository": "github:isaiahgman/horner",
   "version": "0.0.0",
   "type": "module",
   "scripts": {
