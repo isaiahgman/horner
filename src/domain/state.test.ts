@@ -394,6 +394,16 @@ describe("reading state machine", () => {
       .toBe(0);
   });
 
+  it("replaying an undo cannot remove a second extra chapter", () => {
+    const initial = createInitialState(localDate("2026-08-03T12:00:00"));
+    const core = setPlannedCompletion(initial, "acts", 0, true);
+    const first = completeNextAdditionalChapter(core, "acts", 1);
+    const second = completeNextAdditionalChapter(first, "acts", 2);
+    const undone = undoLastAdditionalChapter(second, "acts", 3);
+    expect(undone.activeSession.completedCounts.acts).toBe(2);
+    expect(undoLastAdditionalChapter(undone, "acts", 3)).toBe(undone);
+  });
+
   it("enforces the defensive per-list session limit", () => {
     const initial = createInitialState(localDate("2026-08-03T12:00:00"));
     const atLimit: ReadingState = {
