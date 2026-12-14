@@ -1317,7 +1317,7 @@ export function App() {
           <h2 id="restore-title">Restore this backup?</h2>
           <p className="restore-file">{preview.fileName}</p>
           <div className="restore-summary">
-            <strong>{formatDate(preview.backup.activeSession.readingDate, true)}</strong>
+            <strong>{formatDate(preview.backup.activeSession.readingDate, "full")}</strong>
             <span>{plannedCompletedCount(preview.backup.activeSession)} of {dailyGoal(preview.backup.activeSession)} completed
               {extraCount(preview.backup.activeSession) > 0 &&
                 ` · +${extraCount(preview.backup.activeSession)} more`}
