@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 import { createInitialState, setPlannedCompletion, type ReadingState } from "./domain/state.js";
@@ -224,6 +225,62 @@ describe("profile identity across asynchronous account changes", () => {
 
     expect(harness.loadCloud).toHaveBeenCalledTimes(1);
     expect(harness.clearAdoption).not.toHaveBeenCalled();
+    expect(harness.saveCloud).not.toHaveBeenCalled();
+  });
+});
+
+describe("returning to the reader", () => {
+  it("checks the account on each visible return, even on the same day", async () => {
+    const saved = createInitialState(NOW);
+    harness.load.mockResolvedValue(saved);
+    harness.loadCloud.mockResolvedValue({ state: saved, needsMigration: false });
+    const change = await mountApp();
+    change(USER_A);
+    await vi.waitFor(() => expect(harness.loadCloud).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(0);
+    Object.assign(document, { hidden: true });
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.loadCloud).toHaveBeenCalledOnce();
+
+    Object.assign(document, { hidden: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.loadCloud).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.loadCloud).toHaveBeenCalledTimes(3);
+    unmountApp();
+    expect(getEventListeners(window, "focus")).toHaveLength(0);
+    expect(getEventListeners(document, "visibilitychange")).toHaveLength(0);
+  });
+
+  it.each([null, USER_A])("advances offline Today and persists only guest rollover for %j", async (user) => {
+    const saved = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
+    harness.load.mockResolvedValue(saved);
+    harness.loadCloud.mockResolvedValue({ state: saved, needsMigration: false });
+    const change = await mountApp();
+    change(user);
+    await vi.waitFor(() => expect(harness.stateUpdates).toContainEqual({ initial: undefined, value: saved }));
+    await vi.advanceTimersByTimeAsync(0);
+    harness.loadCloud.mockClear();
+    Object.assign(navigator, { onLine: false });
+    vi.setSystemTime(new Date("2026-10-03T12:00:00"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const next = expect.objectContaining({
+      activeSession: expect.objectContaining({ readingDate: "2026-10-03" }),
+    });
+    expect(harness.stateUpdates).toContainEqual({ initial: undefined, value: next });
+    if (user) expect(harness.saveLocal).not.toHaveBeenCalled();
+    else {
+      expect(harness.saveLocal).toHaveBeenCalledExactlyOnceWith("guest", next, saved);
+      expect(harness.saveLocal.mock.calls[0]?.[2]).toBe(saved);
+    }
+    expect(harness.loadCloud).not.toHaveBeenCalled();
     expect(harness.saveCloud).not.toHaveBeenCalled();
   });
 });

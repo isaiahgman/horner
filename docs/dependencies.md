@@ -19,7 +19,6 @@ graph LR
   m_data_cloud_codec_ts["data/cloud-codec.ts"]
   m_data_cloud_config_ts["data/cloud-config.ts"]
   m_data_cloud_preview_ts["data/cloud-preview.ts"]
-  m_data_cloud_refresh_events_ts["data/cloud-refresh-events.ts"]
   m_data_cloud_ts["data/cloud.ts"]
   m_data_database_ts["data/database.ts"]
   m_data_device_journal_ts["data/device-journal.ts"]
@@ -34,6 +33,7 @@ graph LR
   m_qa_preview_ts["qa-preview.ts"]
   m_reading_format_ts["reading-format.ts"]
   m_sync_status_ts["sync-status.ts"]
+  m_visible_resume_ts["visible-resume.ts"]
   m_App_tsx --> m_AppearanceSlider_tsx
   m_App_tsx --> m_Diagnostics_tsx
   m_App_tsx --> m_HistoryView_tsx
@@ -44,7 +44,6 @@ graph LR
   m_App_tsx --> m_appearance_ts
   m_App_tsx --> m_data_cloud_config_ts
   m_App_tsx --> m_data_cloud_preview_ts
-  m_App_tsx --> m_data_cloud_refresh_events_ts
   m_App_tsx --> m_data_cloud_ts
   m_App_tsx --> m_data_database_ts
   m_App_tsx --> m_data_profile_ts
@@ -55,6 +54,7 @@ graph LR
   m_App_tsx --> m_qa_preview_ts
   m_App_tsx --> m_reading_format_ts
   m_App_tsx --> m_sync_status_ts
+  m_App_tsx --> m_visible_resume_ts
   m_AppearanceSlider_tsx --> m_appearance_ts
   m_Diagnostics_tsx --> m_qa_preview_ts
   m_Diagnostics_tsx --> m_sync_status_ts
@@ -109,4 +109,5 @@ graph LR
   m_main_tsx --> m_App_tsx
   m_main_tsx --> m_appearance_ts
   m_main_tsx --> m_pwa_updates_ts
+  m_pwa_updates_ts --> m_visible_resume_ts
 ```

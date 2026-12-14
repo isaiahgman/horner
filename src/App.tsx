@@ -6,7 +6,6 @@ import {
   isCloudPermissionError,
   isVerifiedGoogleAccount,
 } from "./data/cloud-config.js";
-import { watchForCloudRefreshEvents } from "./data/cloud-refresh-events.js";
 import {
   clearExplicitSignInIntent,
   clearPendingGuestAdoption,
@@ -66,6 +65,7 @@ import { HistoryView } from "./HistoryView.js";
 import { RecoveredCopies, RecoveryView } from "./RecoveryView.js";
 import { Diagnostics } from "./Diagnostics.js";
 import { CloudOperationTimeoutError, SYNC_LABELS, useSyncStatus } from "./sync-status.js";
+import { onVisibleResume } from "./visible-resume.js";
 import { StoragePreference } from "./StoragePreference.js";
 import { AppearanceSlider } from "./AppearanceSlider.js";
 import { saveAppearance, type Appearance } from "./appearance.js";
@@ -675,17 +675,12 @@ export function App() {
 
   useEffect(() => {
     const interval = window.setInterval(refreshReadingDate, 60_000);
-    const stopRefreshEvents = watchForCloudRefreshEvents({
-      documentTarget: document,
-      refreshCloud: () => void requestCloudReconciliation(),
-      refreshLocal: refreshReadingDate,
-      shouldRefreshCloud: () => Boolean(
-        !reconcilingRef.current &&
-        !reviewRef.current &&
-        profileRef.current.account &&
-        navigator.onLine,
-      ),
-      windowTarget: window,
+    const stopRefreshEvents = onVisibleResume(() => {
+      if (!reconcilingRef.current && !reviewRef.current && profileRef.current.account && navigator.onLine) {
+        void requestCloudReconciliation();
+      } else {
+        refreshReadingDate();
+      }
     });
     return () => {
       window.clearInterval(interval);
