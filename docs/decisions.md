@@ -27,8 +27,8 @@ as an independent way to recover.
 ## 3. Calculate the reading day on demand
 
 Only recorded completions advance a list. Opening the app after a week away
-requires one transition. The caller supplies local time on launch, resume
-and before edits. A scheduled server job would need each device's time zone
+requires one transition. The caller supplies local time on launch and resume,
+before edits and during minute checks while the app is open. A scheduled server job would need each device's time zone
 and could miss offline completions. Keep rollover in the
 [reading engine](architecture.md#state-transition).
 
