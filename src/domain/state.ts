@@ -339,6 +339,12 @@ export function undoLastAdditionalChapter(
 }
 
 export function rolloverIfNeeded(state: ReadingState, now: Date): ReadingState {
+  const today = readingForToday(state, now);
+  return today === state ? state : { ...today, revision: nextRevision(state.revision) };
+}
+
+// Viewing a new day is not an edit. The first mutation will advance the revision.
+export function readingForToday(state: ReadingState, now: Date): ReadingState {
   const readingDate = readingDateFor(now, state.settings.rolloverHour);
   if (readingDate <= state.activeSession.readingDate) {
     return state;
@@ -356,7 +362,6 @@ export function rolloverIfNeeded(state: ReadingState, now: Date): ReadingState {
     : 0;
   return {
     ...state,
-    revision: nextRevision(state.revision),
     cursors,
     activeSession: createSession(readingDate, cursors, goal, start),
     history: [...state.history, state.activeSession].slice(

@@ -7,14 +7,14 @@ below differed only in how often the reader returned to the page.
 | Synthetic session | Document reads | Document writes |
 | --- | ---: | ---: |
 | First account setup on an empty profile | 2 | 1 |
-| Next day, open once and check ten chapters | 1 | 11 |
-| Following day, also return to the page before each check | 11 | 11 |
+| Next day, open once and check ten chapters | 1 | 10 |
+| Following day, also return to the page before each check | 11 | 10 |
 | Reload later the same day with all ten checked | 1 | 0 |
 
 The setup reads check the account and then check again inside the creation
 transaction. That second check protects a concurrent sign-in. On later days
-the initial read reconciles the two copies and the first write persists
-rollover. A focus event checks the server for progress from another device.
+the initial read reconciles the two copies. The first check saves rollover
+and completion together. Focus checks the server for other devices’ edits.
 Keep that protection and immediate per-edit saves while usage is modest.
 
 ## Reproduce locally
@@ -49,8 +49,8 @@ The test does not measure production traffic, network bytes or mobile latency.
 ## Interpreting the free allowance
 
 At 100 signed-in readers each following the more active scenario once a
-day, the sample projects to 1,100 reads and 1,100 writes a day. That uses
-2.2% of 50,000 daily reads and 5.5% of 20,000 daily writes. These allowances
+day, the sample projects to 1,100 reads and 1,000 writes a day. That uses
+2.2% of 50,000 daily reads and 5% of 20,000 daily writes. These allowances
 are shared across the entire project.
 
 Outbound transfer can be limiting even when document counts are low. At
