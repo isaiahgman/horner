@@ -19,6 +19,7 @@ import {
   plannedCompletedCount,
   rolloverIfNeeded,
   setCompletion,
+  setPreviousSessionCompletedCount,
   setReadingSettings,
   type ListRecord,
   type ReadingState,
@@ -103,6 +104,16 @@ function stateWithTwoHistorySessions(): ReadingState {
 }
 
 describe("backup validation", () => {
+  it("restores the same next chapter after a full loop and a corrected count", () => {
+    const first = createInitialState(AUGUST_3);
+    const next = rolloverIfNeeded(first, AUGUST_4);
+    const loop = setPreviousSessionCompletedCount(next, "acts", 28);
+    expect(loop.activeSession.chapters.acts).toBe("acts:1");
+    const corrected = setPreviousSessionCompletedCount(loop, "acts", 29);
+    expect(corrected.activeSession.chapters.acts).toBe("acts:2");
+    expect(parseBackupJson(serializeBackup(corrected), AUGUST_4)).toStrictEqual(corrected);
+  });
+
   it("round-trips a normalized state and accepts a legacy missing revision", () => {
     const state = setReadingSettings(stateWithTwoHistorySessions(), {
       rolloverHour: 4,
