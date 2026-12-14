@@ -8,17 +8,16 @@ import {
   type ReadingState,
 } from "../domain/state.js";
 
-export type ReconciliationDecision = "local" | "remote" | "same" | "conflict";
-export type ReconciliationConflictChoice = "local" | "remote";
+type ReconciliationChoice = "local" | "remote";
+type ReconciliationDecision = ReconciliationChoice | "same" | "conflict";
 
 export interface LoadedCloudState {
   readonly state: ReadingState;
   readonly needsMigration: boolean;
 }
 
-export interface ResolvedCloudState {
+interface ResolvedCloudState {
   readonly state: ReadingState;
-  readonly decision: ReconciliationDecision;
   readonly upload: boolean;
 }
 
@@ -58,7 +57,7 @@ export function decideReconciliation(
 export interface ReconciliationPolicy {
   /** Guest-derived revisions cannot outrank an existing account document. */
   readonly preferExistingRemote: boolean;
-  readonly chooseConflict: () => ReconciliationConflictChoice;
+  readonly chooseConflict: () => ReconciliationChoice;
 }
 
 export function resolveLoadedCloudState(
@@ -66,35 +65,17 @@ export function resolveLoadedCloudState(
   loaded: LoadedCloudState | undefined,
   policy: ReconciliationPolicy,
 ): ResolvedCloudState {
-  if (!loaded) {
-    return {
-      state: local,
-      decision: "local",
-      upload: true,
-    };
-  }
+  if (!loaded) return { state: local, upload: true };
 
   // Only stored snapshots participate. A displayed date cannot win a conflict.
   const decision = policy.preferExistingRemote
     ? "remote"
     : decideReconciliation(local, loaded.state);
-  let selected: ReadingState;
-  let upload = loaded.needsMigration;
-
-  if (decision === "local") {
-    selected = local;
-    upload = true;
-  } else if (decision === "same") {
-    // Preserve the local snapshot so a refresh need not invalidate other tabs.
-    selected = local;
-  } else if (decision === "remote") {
-    selected = loaded.state;
-  } else if (policy.chooseConflict() === "local") {
-    selected = rebaseReadingState(local, loaded.state.revision);
-    upload = true;
-  } else {
-    selected = loaded.state;
+  if (decision === "local") return { state: local, upload: true };
+  if (decision === "conflict" && policy.chooseConflict() === "local") {
+    return { state: rebaseReadingState(local, loaded.state.revision), upload: true };
   }
 
-  return { state: selected, decision, upload };
+  // Keep the original device token on a no-op refresh so other tabs stay valid.
+  return { state: decision === "same" ? local : loaded.state, upload: loaded.needsMigration };
 }
