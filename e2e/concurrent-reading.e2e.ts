@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { createInitialState, setCompletion } from "../src/domain/state.js";
+import { createInitialState, setPlannedCompletion } from "../src/domain/state.js";
 import { expectNoPendingGuestWrite, openToday } from "./helpers.js";
 import { installSyntheticAccount } from "./synthetic-account.js";
 
@@ -73,7 +73,7 @@ for (const action of ["chapter tap", "first cloud read"] as const) {
     await page.getByRole("button", { name: "Sign in with Google" }).click();
     await expect(page.getByRole("button", { name: /Cloud saved/ })).toBeEnabled();
     await page.getByRole("checkbox", { name: "Mark read: Matthew 1" }).click();
-    const winner = setCompletion(initial, "gospels", true);
+    const winner = setPlannedCompletion(initial, "gospels", 0, true);
     const cloud = () => page.evaluate(() => JSON.parse(localStorage.getItem("test-cloud")!));
     await expect.poll(cloud).toEqual(winner);
 

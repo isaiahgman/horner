@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { createInitialState, setCompletion } from "../src/domain/state.js";
+import { createInitialState, setPlannedCompletion } from "../src/domain/state.js";
 import { expectNoPendingGuestWrite, openToday } from "./helpers.js";
 
 async function readGuestRecord(page: Page): Promise<unknown> {
@@ -66,11 +66,11 @@ test("a failed saved-profile read preserves IndexedDB and Retry restores the sam
 test("the v3 upgrade isolates old clients while retaining every scoped record", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-10-02T12:00:00Z"));
   const initial = createInitialState(new Date(2026, 9, 2, 12));
-  const guest = setCompletion(initial, "gospels", true);
+  const guest = setPlannedCompletion(initial, "gospels", 0, true);
   const records = [
     { id: "guest", state: { ...guest, version: 2 } },
     { id: "user:alice", state: { ...initial, version: 2 } },
-    { id: "user:bob", state: { ...setCompletion(initial, "acts", true), version: 2 } },
+    { id: "user:bob", state: { ...setPlannedCompletion(initial, "acts", 0, true), version: 2 } },
     { id: "primary", state: { ...initial, version: 2 } },
     {
       id: "pending-guest-adoption:user:bob",

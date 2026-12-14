@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 import { parseBackupJson } from "../src/domain/backup.js";
-import { createInitialState, setCompletion } from "../src/domain/state.js";
+import { createInitialState, setPlannedCompletion } from "../src/domain/state.js";
 import { expectNoPendingGuestWrite, openToday } from "./helpers.js";
 import { installSyntheticAccount } from "./synthetic-account.js";
 
@@ -10,8 +10,8 @@ test.use({ serviceWorkers: "block", timezoneId: "UTC" });
 
 const day = new Date(2026, 9, 2, 12);
 const initial = createInitialState(day);
-const matthew = setCompletion(initial, "gospels", true);
-const acts = setCompletion(initial, "acts", true);
+const matthew = setPlannedCompletion(initial, "gospels", 0, true);
+const acts = setPlannedCompletion(initial, "acts", 0, true);
 
 async function interruptWrite(tab: Page, chapter: string) {
   // Fail the actual IDB commit after the journal was written. Prevent a

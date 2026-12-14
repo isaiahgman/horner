@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createInitialState, setCompletion, type ReadingState } from "./domain/state.js";
+import { createInitialState, setPlannedCompletion, type ReadingState } from "./domain/state.js";
 import {
   deferred, harness, mountApp, unmountApp, NOW, SCOPE_A, SCOPE_B, USER_A, USER_B,
 } from "../tests/app-harness.js";
@@ -10,8 +10,8 @@ describe("account changes during guest-adoption reconciliation", () => {
     "rechecks the original guest claim on reconnect when another tab left it %s",
     async (marker) => {
       const base = createInitialState(NOW);
-      const guest = setCompletion(setCompletion(base, "gospels", true), "acts", true);
-      const remote = setCompletion(base, "wisdom", true);
+      const guest = setPlannedCompletion(setPlannedCompletion(base, "gospels", 0, true), "acts", 0, true);
+      const remote = setPlannedCompletion(base, "wisdom", 0, true);
       const pending = { state: guest, claimToken: "a".repeat(32) };
       harness.load.mockResolvedValue(guest);
       harness.readAdoption.mockResolvedValue(pending);
@@ -56,8 +56,8 @@ describe("account changes during guest-adoption reconciliation", () => {
 
   it.each(cases)("keeps recovery scoped after $pauseAt / $transition", async ({ pauseAt, transition }) => {
     const guest = createInitialState(NOW);
-    const remoteA = setCompletion(createInitialState(new Date("2026-10-01T12:00:00")), "gospels", true);
-    const nextProfile = setCompletion(createInitialState(NOW), "acts", true);
+    const remoteA = setPlannedCompletion(createInitialState(new Date("2026-10-01T12:00:00")), "gospels", 0, true);
+    const nextProfile = setPlannedCompletion(createInitialState(NOW), "acts", 0, true);
     const pendingA = { state: guest, claimToken: "a".repeat(32) };
     const recoveryWrite = deferred();
     let recoveryStarted = false;
@@ -138,7 +138,7 @@ describe("account changes during guest-adoption reconciliation", () => {
     const guest = createInitialState(NOW);
     // No rollover or migration is needed, so the obsolete recovery would
     // previously publish 'saved' even without submitting a cloud write.
-    const remoteA = setCompletion(createInitialState(NOW), "gospels", true);
+    const remoteA = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
     const pendingA = { state: guest, claimToken: "a".repeat(32) };
     const pendingB = { state: guest, claimToken: "b".repeat(32) };
     const cleanup = deferred();

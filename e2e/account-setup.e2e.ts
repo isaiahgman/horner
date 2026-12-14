@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { openToday } from "./helpers.js";
 import { installSyntheticAccount } from "./synthetic-account.js";
-import { createInitialState, setCompletion } from "../src/domain/state.js";
+import { createInitialState, setPlannedCompletion } from "../src/domain/state.js";
 
 test.use({ serviceWorkers: "block" });
 
@@ -16,7 +16,7 @@ test("first sign-in waits for a successful cloud read before allowing edits or e
   await page.getByRole("checkbox", { name: "Mark read: Genesis 1" }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("checkbox", { name: "Use guest progress for a new account" }).check();
-  const remote = setCompletion(createInitialState(date), "acts", true);
+  const remote = setPlannedCompletion(createInitialState(date), "acts", 0, true);
   await page.evaluate((state) => {
     localStorage.setItem("test-cloud", JSON.stringify(state));
     sessionStorage.setItem("fail-cloud-read", "yes");
@@ -53,7 +53,7 @@ for (const hasAccount of [false, true]) {
       await page.getByRole("button", { name: "Settings", exact: true }).click();
 
       await page.getByRole("checkbox", { name: "Use guest progress for a new account" }).check();
-      const existing = hasAccount ? setCompletion(createInitialState(date), "acts", true) : null;
+      const existing = hasAccount ? setPlannedCompletion(createInitialState(date), "acts", 0, true) : null;
       await page.evaluate((state) => {
         if (state) localStorage.setItem("test-cloud", JSON.stringify(state));
         const remove = IDBObjectStore.prototype.delete;

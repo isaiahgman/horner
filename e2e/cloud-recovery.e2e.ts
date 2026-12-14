@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createInitialState, setCompletion } from "../src/domain/state.js";
+import { createInitialState, setPlannedCompletion } from "../src/domain/state.js";
 import { installSyntheticAccount } from "./synthetic-account.js";
 
 test.use({ serviceWorkers: "block", timezoneId: "UTC" });
 
 const initial = createInitialState(new Date(2026, 10, 3, 12));
-const device = setCompletion(initial, "gospels", true);
-const other = setCompletion(initial, "acts", true);
+const device = setPlannedCompletion(initial, "gospels", 0, true);
+const other = setPlannedCompletion(initial, "acts", 0, true);
 const cloud = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("test-cloud")!));
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -45,7 +45,7 @@ test("a cloud quota failure preserves local edits through an offline restart and
   });
   await button(page, "Retry cloud").click();
   await expect(page.getByRole("button", { name: /Cloud saved/ })).toBeVisible();
-  expect(await cloud(page)).toEqual(setCompletion(device, "pentateuch", true));
+  expect(await cloud(page)).toEqual(setPlannedCompletion(device, "pentateuch", 0, true));
   await page.locator("summary").filter({ hasText: /diagnostics/i }).click();
   await expect(page.getByText("Cloud quota reached")).toHaveCount(0);
   await expect(page.getByText("Up to date", { exact: true })).toBeVisible();
@@ -88,7 +88,7 @@ test("a damaged import cannot replace an unsynced profile", async ({ page }) => 
 for (const choice of ["device", "cloud", "higher cloud revision"] as const) {
   test(`divergent progress on reconnect uses the ${choice}`, async ({ page }) => {
     const equalRevision = choice !== "higher cloud revision";
-    const remote = equalRevision ? other : setCompletion(other, "pentateuch", true);
+    const remote = equalRevision ? other : setPlannedCompletion(other, "pentateuch", 0, true);
     const prompts: string[] = [];
     page.on("dialog", async (dialog) => {
       prompts.push(dialog.message());

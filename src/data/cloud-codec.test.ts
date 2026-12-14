@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  cursorForChapter,
-  LIST_IDS,
-  READING_LIST_BY_ID,
-} from "../domain/lists.js";
+import { expectedLegacyState, legacyCurrent, legacySession } from "../../tests/legacy-cloud.js";
+import { LIST_IDS, READING_LIST_BY_ID } from "../domain/lists.js";
 import {
   completeNextAdditionalChapter,
   createInitialState,
   createSession,
   MAX_COMPLETED_CHAPTERS_PER_LIST_PER_SESSION,
   rolloverIfNeeded,
-  setCompletion,
+  setPlannedCompletion,
   setDailyGoal,
   type ListRecord,
   type ReadingSession,
@@ -22,39 +19,9 @@ import {
   cloudStateUsesLegacySessions,
   decodeCloudState,
   encodeCloudCurrent,
-  encodeCloudSession,
   MAX_CLOUD_HISTORY_SESSIONS,
   MAX_ENCODED_CLOUD_BYTES,
 } from "./cloud-codec.js";
-
-function completedMask(session: ReadingSession): number {
-  return LIST_IDS.reduce(
-    (mask, listId, index) =>
-      mask | (session.completedCounts[listId] > 0 ? 1 << index : 0),
-    0,
-  );
-}
-
-function cursorIndexes(session: ReadingSession): number[] {
-  return LIST_IDS.map((listId) =>
-    cursorForChapter(listId, session.chapters[listId]),
-  );
-}
-
-function version2Document(state: ReadingState): Record<string, unknown> {
-  return {
-    schemaVersion: 2,
-    revision: state.revision,
-    cursorIndexes: LIST_IDS.map((listId) => state.cursors[listId]),
-    activeReadingDate: state.activeSession.readingDate,
-    activeCompletedMask: completedMask(state.activeSession),
-    rolloverHour: state.settings.rolloverHour,
-    preferredBibleUrl: state.settings.preferredBibleUrl ?? null,
-    history: state.history.map((session) =>
-      `${session.readingDate}|${cursorIndexes(session).join(",")}|${completedMask(session)}`
-    ),
-  };
-}
 
 function completeAdditional(
   state: ReadingState,
@@ -124,11 +91,11 @@ function maximumCloudState(): ReadingState {
 describe("cloud state codec", () => {
   it("round-trips current core and additional progress", () => {
     let state = createInitialState(new Date("2026-08-03T12:00:00"));
-    state = setCompletion(state, "gospels", true);
+    state = setPlannedCompletion(state, "gospels", 0, true);
     state = completeAdditional(state, "gospels", 2);
-    state = setCompletion(state, "acts", true);
+    state = setPlannedCompletion(state, "acts", 0, true);
     state = rolloverIfNeeded(state, new Date("2026-08-04T12:00:00"));
-    state = setCompletion(state, "wisdom", true);
+    state = setPlannedCompletion(state, "wisdom", 0, true);
     state = completeAdditional(state, "wisdom", 3);
 
     const encoded = encodeCloudCurrent(state);
@@ -142,10 +109,10 @@ describe("cloud state codec", () => {
 
   it("preserves rotating short days, extra reading and a pending goal change", () => {
     let state = createInitialState(new Date("2026-08-03T12:00:00"), { rolloverHour: 4, dailyGoal: 3 });
-    state = setCompletion(state, "gospels", true);
+    state = setPlannedCompletion(state, "gospels", 0, true);
     state = completeAdditional(state, "gospels", 2);
     state = rolloverIfNeeded(state, new Date("2026-08-04T12:00:00"));
-    state = setCompletion(state, "wisdom", true);
+    state = setPlannedCompletion(state, "wisdom", 0, true);
     state = setDailyGoal(state, 30);
     const encoded = encodeCloudCurrent(state);
     expect(encoded).toMatchObject({ activeGoal: 3, activeStartList: 3, dailyGoal: 30 });
@@ -171,7 +138,7 @@ describe("cloud state codec", () => {
     expect(cloudStateNeedsMigration(previous)).toBe(false);
     const restored = decodeCloudState(previous);
     expect(encodeCloudCurrent(restored)).toEqual({ ...previous, activeGoal: 30, dailyGoal: 30 });
-    const edited = setCompletion(restored, "acts", true);
+    const edited = setPlannedCompletion(restored, "acts", 0, true);
     expect(encodeCloudCurrent(edited)).toEqual({
       ...previous,
       revision: 43,
@@ -195,7 +162,7 @@ describe("cloud state codec", () => {
   });
 
   it("migrates v3 without changing counts or encoding default plan fields in the domain", () => {
-    let state = setCompletion(createInitialState(new Date("2026-08-03T12:00:00")), "gospels", true);
+    let state = setPlannedCompletion(createInitialState(new Date("2026-08-03T12:00:00")), "gospels", 0, true);
     state = rolloverIfNeeded(completeAdditional(state, "gospels", 2), new Date("2026-08-04T12:00:00"));
     const old = {
       schemaVersion: 3, revision: state.revision, cursorIndexes: [3, ...Array(9).fill(0)],
@@ -235,29 +202,32 @@ describe("cloud state codec", () => {
   });
 
   it("migrates version 2 masks without reading a legacy session collection", () => {
-    let state = createInitialState(new Date("2026-08-03T12:00:00"));
-    state = setCompletion(state, "gospels", true);
-    state = rolloverIfNeeded(state, new Date("2026-08-04T12:00:00"));
-    state = setCompletion(state, "acts", true);
-    const previous = version2Document(state);
+    const previous = {
+      ...legacyCurrent, schemaVersion: 2, revision: 3,
+      history: ["2026-08-03|0,0,0,0,0,0,0,0,0,0|1"],
+    };
 
     expect(cloudStateNeedsMigration(previous)).toBe(true);
     expect(cloudStateUsesLegacySessions(previous)).toBe(false);
-    expect(decodeCloudState(previous)).toEqual(state);
+    expect(decodeCloudState(previous)).toStrictEqual(expectedLegacyState());
   });
 
-  it("migrates version 1 documents and their session collection", () => {
-    let state = createInitialState(new Date("2026-08-03T12:00:00"));
-    state = setCompletion(state, "gospels", true);
-    state = rolloverIfNeeded(state, new Date("2026-08-04T12:00:00"));
-    const { history: _history, revision: _revision, ...shared } = version2Document(state);
-    const legacy = { ...shared, schemaVersion: 1 };
+  it("restores version 1 sessions in reading order and defaults a missing revision to zero", () => {
+    const earlier = { ...legacySession, readingDate: "2026-08-02", completedMask: 0 };
+    expect(cloudStateNeedsMigration(legacyCurrent)).toBe(true);
+    expect(cloudStateUsesLegacySessions(legacyCurrent)).toBe(true);
+    const first = createInitialState(new Date("2026-08-02T12:00:00")).activeSession;
+    const expected = expectedLegacyState();
+    expect(decodeCloudState(legacyCurrent, [legacySession, earlier])).toStrictEqual({
+      ...expected, revision: 0, history: [first, ...expected.history],
+    });
+  });
 
-    expect(cloudStateNeedsMigration(legacy)).toBe(true);
-    expect(cloudStateUsesLegacySessions(legacy)).toBe(true);
-    expect(
-      decodeCloudState(legacy, state.history.map(encodeCloudSession)),
-    ).toEqual({ ...state, revision: 0 });
+  it("rejects unknown version 1 session formats and out-of-range completion masks", () => {
+    expect(() => decodeCloudState(legacyCurrent, [{ ...legacySession, schemaVersion: 2 }]))
+      .toThrow(/unsupported session/);
+    expect(() => decodeCloudState(legacyCurrent, [{ ...legacySession, completedMask: 1024 }]))
+      .toThrow(/invalid completion mask/);
   });
 
   it("keeps the maximum fixed-width history below the cloud byte guard", () => {
@@ -333,9 +303,9 @@ describe("cloud state codec", () => {
 
   it("rejects malformed, unsafe, or inconsistent cloud data", () => {
     let state = createInitialState(new Date("2026-08-03T12:00:00"));
-    state = setCompletion(state, "gospels", true);
+    state = setPlannedCompletion(state, "gospels", 0, true);
     state = rolloverIfNeeded(state, new Date("2026-08-04T12:00:00"));
-    state = setCompletion(state, "acts", true);
+    state = setPlannedCompletion(state, "acts", 0, true);
     state = rolloverIfNeeded(state, new Date("2026-08-05T12:00:00"));
     const encoded = encodeCloudCurrent(state);
 

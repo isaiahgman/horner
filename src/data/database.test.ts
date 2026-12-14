@@ -7,7 +7,7 @@ import {
   createInitialState,
   rebaseReadingState,
   resetReadingState,
-  setCompletion,
+  setPlannedCompletion,
   setDailyGoal,
 } from "../domain/state.js";
 import type { ReadingSession, ReadingState } from "../domain/state.js";
@@ -169,7 +169,7 @@ function journalEntries(prefix: string) {
 function stateAt(revision: number): ReadingState {
   let state = createInitialState(new Date("2026-08-03T12:00:00"));
   for (let index = 0; index < revision; index += 1) {
-    state = setCompletion(state, index % 2 === 0 ? "gospels" : "acts", index % 4 < 2);
+    state = setPlannedCompletion(state, index % 2 === 0 ? "gospels" : "acts", 0, index % 4 < 2);
   }
   if (state.revision !== revision) {
     throw new Error(`Test fixture produced revision ${state.revision}, not ${revision}`);
@@ -253,7 +253,7 @@ describe("first guest reading", () => {
   it("opens only the first plan and leaves a later session untouched", async () => {
     const initial = setDailyGoal(stateAt(0), 2);
     expect(await createGuestIfAbsent(initial)).toBe(true);
-    const saved = setCompletion(initial, "gospels", true);
+    const saved = setPlannedCompletion(initial, "gospels", 0, true);
     await saveReadingState(GUEST_READING_STATE_SCOPE, saved, initial);
     expect(await createGuestIfAbsent(stateAt(0))).toBe(false);
     expect(await loadReadingState(GUEST_READING_STATE_SCOPE)).toEqual(saved);
@@ -512,9 +512,10 @@ describe("reading-state scopes", () => {
   });
 
   it("does not let a higher-revision v3 mask journal erase durable additional counts", async () => {
-    let durable = setCompletion(
+    let durable = setPlannedCompletion(
       createInitialState(new Date("2026-08-03T12:00:00")),
       "gospels",
+      0,
       true,
     );
     durable = completeNextAdditionalChapter(durable, "gospels", 1);
@@ -533,8 +534,8 @@ describe("reading-state scopes", () => {
 
   it("keeps v5 journal authority over current IndexedDB at an equal revision", async () => {
     const initial = createInitialState(new Date("2026-08-03T12:00:00"));
-    const stored = setCompletion(initial, "gospels", true);
-    const pending = setCompletion(initial, "acts", true);
+    const stored = setPlannedCompletion(initial, "gospels", 0, true);
+    const pending = setPlannedCompletion(initial, "acts", 0, true);
     dexieMock.records.set("guest", { id: "guest", state: stored });
     localStorage.setItem(
       PREVIOUS_GUEST_PENDING_STATE_KEY,
@@ -571,8 +572,8 @@ describe("reading-state scopes", () => {
 
   it("prefers the current journal format for an equal-revision divergence", async () => {
     const initial = createInitialState(new Date("2026-08-03T12:00:00"));
-    const previous = setCompletion(initial, "gospels", true);
-    const current = setCompletion(initial, "acts", true);
+    const previous = setPlannedCompletion(initial, "gospels", 0, true);
+    const current = setPlannedCompletion(initial, "acts", 0, true);
     localStorage.setItem(
       PREVIOUS_GUEST_PENDING_STATE_KEY,
       previousJournalValue(previous),
@@ -623,7 +624,7 @@ describe("cross-tab profile writes", () => {
     const scope = GUEST_READING_STATE_SCOPE;
     const initial = stateAt(0);
     await createGuestIfAbsent(initial);
-    const latest = setCompletion(initial, "acts", true);
+    const latest = setPlannedCompletion(initial, "acts", 0, true);
     dexieMock.failNextPut = true;
     await expect(saveReadingState(scope, latest, initial)).rejects.toThrow(/IndexedDB failure/);
     dexieMock.failNextPut = true;
@@ -655,7 +656,7 @@ describe("cross-tab profile writes", () => {
     await saveReadingState(scope, saved, undefined);
     const concurrent = (await loadReadingState(scope))!;
     await replaceReadingState(scope, saved, saved);
-    const latest = setCompletion(concurrent, "acts", true);
+    const latest = setPlannedCompletion(concurrent, "acts", 0, true);
     await saveReadingState(scope, latest, concurrent);
     expect(await loadReadingState(scope)).toEqual(latest);
   });
@@ -665,11 +666,11 @@ describe("cross-tab profile writes", () => {
     const original = stateAt(1);
     await saveReadingState(scope, original, undefined);
     const otherTab = (await loadReadingState(scope))!;
-    const replacement = setCompletion(stateAt(0), "acts", true);
+    const replacement = setPlannedCompletion(stateAt(0), "acts", 0, true);
     expect(replacement.revision).toBe(otherTab.revision);
     await replaceReadingState(scope, replacement, original);
 
-    const stale = setCompletion(otherTab, "wisdom", true);
+    const stale = setPlannedCompletion(otherTab, "wisdom", 0, true);
     const save = saveReadingState(scope, stale, otherTab);
     const staged = journalEntries(GUEST_JOURNAL_PREFIX);
     expect(staged).toHaveLength(1);
@@ -686,8 +687,8 @@ describe("cross-tab profile writes", () => {
     const scope = GUEST_READING_STATE_SCOPE;
     const initial = stateAt(0);
     await createGuestIfAbsent(initial);
-    const first = setCompletion(initial, "gospels", true);
-    const second = setCompletion(first, "acts", true);
+    const first = setPlannedCompletion(initial, "gospels", 0, true);
+    const second = setPlannedCompletion(first, "acts", 0, true);
     const writes = vi.spyOn(dexieMock.records, "set");
     const firstSave = saveReadingState(scope, first, initial);
     const secondSave = saveReadingState(scope, second, first);
@@ -722,7 +723,7 @@ describe("cross-tab profile writes", () => {
 describe("competing interrupted edits", () => {
   const guest = GUEST_READING_STATE_SCOPE;
   const first = stateAt(1);
-  const second = setCompletion(stateAt(0), "acts", true);
+  const second = setPlannedCompletion(stateAt(0), "acts", 0, true);
 
   async function interrupt(scope: ReadingStateScope, parent: ReadingState, next: ReadingState) {
     dexieMock.failNextPut = true;
@@ -751,7 +752,7 @@ describe("competing interrupted edits", () => {
 
   it.each([
     { alternative: second, chooseFirst: false },
-    { alternative: setCompletion(second, "wisdom", true), chooseFirst: true },
+    { alternative: setPlannedCompletion(second, "wisdom", 0, true), chooseFirst: true },
   ])("preserves both branches and honors the explicit choice (first: $chooseFirst)", async ({
     alternative, chooseFirst,
   }) => {
@@ -799,9 +800,9 @@ describe("competing interrupted edits", () => {
   it.each(["added", "removed", "rewritten"])("rejects a choice if a journal was %s", async change => {
     const initial = await seed(guest);
     const choice = await openChoice(guest);
-    if (change === "added") await interrupt(guest, initial, setCompletion(initial, "psalms", true));
+    if (change === "added") await interrupt(guest, initial, setPlannedCompletion(initial, "psalms", 0, true));
     if (change === "removed") localStorage.removeItem(journalEntries(GUEST_JOURNAL_PREFIX)[0]![0]);
-    if (change === "rewritten") await interrupt(guest, first, setCompletion(first, "psalms", true));
+    if (change === "rewritten") await interrupt(guest, first, setPlannedCompletion(first, "psalms", 0, true));
     const journals = journalEntries(GUEST_JOURNAL_PREFIX);
     await expect(choice.choose(0)).rejects.toThrow();
     expect(journalEntries(GUEST_JOURNAL_PREFIX)).toEqual(journals);
@@ -812,7 +813,7 @@ describe("competing interrupted edits", () => {
   it("rejects a stale decision after another tab changed the durable parent", async () => {
     const initial = await seed(guest);
     const choice = await openChoice(guest);
-    const latest = setCompletion(initial, "psalms", true);
+    const latest = setPlannedCompletion(initial, "psalms", 0, true);
     await saveReadingState(guest, latest, initial);
     await expect(choice.choose(0)).rejects.toThrow();
     expect(await loadReadingState(guest)).toEqual(latest);
@@ -824,9 +825,9 @@ describe("competing interrupted edits", () => {
     "archives two interrupted edits before a third tab advances %s without opening the chooser",
     async (scope) => {
       const initial = await seed(scope);
-      const winner = setCompletion(initial, "psalms", true);
+      const winner = setPlannedCompletion(initial, "psalms", 0, true);
       await saveReadingState(scope, winner, initial);
-      const advanced = setCompletion(winner, "wisdom", true);
+      const advanced = setPlannedCompletion(winner, "wisdom", 0, true);
       await saveReadingState(scope, advanced, winner);
       expect(await loadReadingState(scope)).toEqual(advanced);
       const copies = await readRecoveredCopies(scope);
@@ -841,7 +842,7 @@ describe("competing interrupted edits", () => {
 
   it("keeps the original journals when the competing save aborts at commit", async () => {
     const initial = await seed(guest);
-    const winner = setCompletion(initial, "psalms", true);
+    const winner = setPlannedCompletion(initial, "psalms", 0, true);
     dexieMock.abortNextCommit = true;
     await expect(saveReadingState(guest, winner, initial)).rejects.toThrow(/abort at commit/);
     expect(await readRecoveredCopies(guest)).toEqual([]);
@@ -862,7 +863,7 @@ describe("competing interrupted edits", () => {
 
   it("excludes the writer's own burst and duplicate sibling edits", async () => {
     const initial = await seed(guest, stateAt(1));
-    const winner = setCompletion(initial, "psalms", true);
+    const winner = setPlannedCompletion(initial, "psalms", 0, true);
     await saveReadingState(guest, winner, initial);
     expect(await loadReadingState(guest)).toEqual(winner);
     expect(await readRecoveredCopies(guest)).toEqual([]);
@@ -872,7 +873,7 @@ describe("competing interrupted edits", () => {
     const initial = await seed(guest);
     const reset = resetReadingState(initial, new Date("2026-08-03T12:00:00"));
     await commitReadingReplacement(guest, reset, initial);
-    const latest = setCompletion(reset, "psalms", true);
+    const latest = setPlannedCompletion(reset, "psalms", 0, true);
     await saveReadingState(guest, latest, reset);
     expect(await loadReadingState(guest)).toEqual(latest);
     expect(await readRecoveredCopies(guest)).toEqual([]);

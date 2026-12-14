@@ -7,7 +7,7 @@ import {
   createInitialState,
   readingDateFor,
   rolloverIfNeeded,
-  setCompletion,
+  setPlannedCompletion,
 } from "./state.js";
 
 // Vitest's default fork pool gives this file its own process. Keep timezone
@@ -42,9 +42,9 @@ describe.sequential("reading-day rollover in local timezones", () => {
       expect(readingDateFor(atBoundary, 4)).toBe(nextDate);
 
       let state = createInitialState(beforeBoundary);
-      state = setCompletion(state, "gospels", true);
+      state = setPlannedCompletion(state, "gospels", 0, true);
       state = completeNextAdditionalChapter(state, "gospels", 1);
-      state = setCompletion(state, "acts", true);
+      state = setPlannedCompletion(state, "acts", 0, true);
       const originalBackup = serializeBackup(state);
       expect(rolloverIfNeeded(state, beforeBoundary)).toBe(state);
 
@@ -80,7 +80,7 @@ describe.sequential("reading-day rollover in local timezones", () => {
     expect(readingDateFor(first, 4)).toBe("2026-10-31");
     expect(readingDateFor(repeated, 4)).toBe("2026-10-31");
 
-    const state = setCompletion(createInitialState(first), "acts", true);
+    const state = setPlannedCompletion(createInitialState(first), "acts", 0, true);
     expect(rolloverIfNeeded(state, repeated)).toBe(state);
   });
 
@@ -92,9 +92,10 @@ describe.sequential("reading-day rollover in local timezones", () => {
     expect(readingDateFor(beforeJump, 2)).toBe("2026-03-07");
     expect(readingDateFor(afterJump, 2)).toBe("2026-03-08");
 
-    const state = setCompletion(
+    const state = setPlannedCompletion(
       createInitialState(beforeJump, { rolloverHour: 2 }),
       "acts",
+      0,
       true,
     );
     const rolled = rolloverIfNeeded(state, afterJump);

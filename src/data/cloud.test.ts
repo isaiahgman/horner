@@ -34,9 +34,10 @@ vi.mock("firebase/firestore", () => ({
     callback({ get: sdk.transactionGet, set: sdk.transactionSet }),
 }));
 
-import { createInitialState, rolloverIfNeeded, setCompletion } from "../domain/state.js";
+import { expectedLegacyState, legacyCurrent, legacySession } from "../../tests/legacy-cloud.js";
+import { createInitialState, rolloverIfNeeded, setPlannedCompletion } from "../domain/state.js";
 import { createCloudStateIfAbsent, loadCloudState, saveCloudState, signInToCloud } from "./cloud.js";
-import { encodeCloudCurrent, encodeCloudSession } from "./cloud-codec.js";
+import { encodeCloudCurrent } from "./cloud-codec.js";
 import { CloudDataError } from "./cloud-config.js";
 
 const NOW = new Date("2026-10-02T12:00:00Z");
@@ -80,7 +81,7 @@ describe("cloud document operations", () => {
   });
 
   it.each([2, 3, 4])("loads schema %i with one read and no history query or writes", async (schemaVersion) => {
-    const state = setCompletion(createInitialState(NOW), "gospels", true);
+    const state = setPlannedCompletion(createInitialState(NOW), "gospels", 0, true);
     const current = encodeCloudCurrent(state);
     const { activeGoal, activeStartList, dailyGoal, activeCompletedCounts, ...shared } = current;
     const document = schemaVersion === 4
@@ -107,18 +108,10 @@ describe("cloud document operations", () => {
   });
 
   it("loads legacy history once without changing the original cloud copy", async () => {
-    const state = rolloverIfNeeded(
-      setCompletion(createInitialState(NOW), "gospels", true),
-      new Date("2026-10-03T12:00:00Z"),
-    );
-    const { activeCompletedCounts: _, history: __, activeGoal: _goal, activeStartList: _start,
-      dailyGoal: _daily, ...shared } = encodeCloudCurrent(state);
-    sdk.getDocFromServer.mockResolvedValue(snapshot({ ...shared, schemaVersion: 1, activeCompletedMask: 0 }));
-    sdk.getDocsFromServer.mockResolvedValue({
-      docs: state.history.map((session) => snapshot(encodeCloudSession(session))),
-    });
+    sdk.getDocFromServer.mockResolvedValue(snapshot({ ...legacyCurrent, revision: 3 }));
+    sdk.getDocsFromServer.mockResolvedValue({ docs: [snapshot(legacySession)] });
 
-    expect(await loadCloudState(USER_ID)).toEqual({ state, needsMigration: true });
+    expect(await loadCloudState(USER_ID)).toStrictEqual({ state: expectedLegacyState(), needsMigration: true });
     expect(sdk.getDocFromServer).toHaveBeenCalledExactlyOnceWith(USER_PATH);
     expect(sdk.getDocsFromServer).toHaveBeenCalledExactlyOnceWith(`${USER_PATH}/sessions`);
     expect(sdk.setDoc).not.toHaveBeenCalled();
@@ -135,7 +128,7 @@ describe("cloud document operations", () => {
 
   it("saves one complete recovery document with one write and no preparatory reads", async () => {
     const state = rolloverIfNeeded(
-      setCompletion(createInitialState(NOW), "gospels", true),
+      setPlannedCompletion(createInitialState(NOW), "gospels", 0, true),
       new Date("2026-10-03T12:00:00Z"),
     );
 
