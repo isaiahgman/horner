@@ -76,7 +76,7 @@ Use Node.js 22.12 or newer in the Node 22 LTS line, matching CI. The rules suite
 15.26.0 (`npm install --global firebase-tools@15.26.0`).
 
 ```sh
-npm install
+npm ci
 npm run check
 npm run dev
 ```
@@ -98,27 +98,13 @@ npm run test:e2e:webkit
 npm run test:rules # requires Java 21
 ```
 
-The Playwright suite serves the production bundle locally and uses the real
-guest IndexedDB/localStorage persistence path. GitHub Actions repeats these
-checks, including the Firestore emulator suite, before Pages deploys. An isolated guest-only
-QA build supports synthetic UI review without production Firebase access; see
-[local QA preview instructions](docs/qa-preview-build.md). Production still gets
-only a brief signed-in cloud smoke test after the gated deployment.
-
-All pull requests, including drafts and stacked PRs, run the same verification
-checks in a separate read-only workflow. PR checks use the local Firestore
-emulator and do not receive production credentials, upload a Pages artifact,
-or deploy the app or rules. Each PR has its own verification queue, separate
-from production.
-
-PR verification runs the full browser suite in Chromium with Pixel 7 emulation
-and WebKit with iPhone 13 emulation, including PWA cache-reload checks. WebKit
-automation is not a substitute for a smoke test in Safari on a physical iPhone.
-The WebKit preview uses HTTPS with a disposable local certificate and needs
-OpenSSL. The production workflow keeps its existing Chromium browser gate.
-Chromium tests browser offline mode; WebKit tests a stopped, isolated origin
-because its offline emulation currently rejects service-worker responses.
-WebKit airplane-mode and online/offline-event behavior remain unverified.
+[PR verification](docs/architecture.md#pull-request-verification) checks
+the production bundle on Chromium (Pixel 7) and WebKit (iPhone 13) with real
+local storage. WebKit needs OpenSSL for disposable HTTPS. Its offline test
+simulates an origin outage. Physical iPhone Safari and airplane mode still
+need a device check. Use [guest QA](docs/qa-preview-build.md) for synthetic
+UI review and [the live check](docs/release-safety.md#after-deploying) after
+deployment.
 
 Pushing `main` runs the complete production pipeline: verification, a
 rules-only Firestore deployment, and then GitHub Pages publication. The hosted

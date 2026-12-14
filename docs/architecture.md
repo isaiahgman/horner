@@ -8,11 +8,10 @@ and acceptance criteria remain authoritative in
 
 The application is a static React and TypeScript PWA hosted on GitHub Pages.
 It has no application server, scheduled job, Bible-text API, or paid runtime.
-Rollover is evaluated when the app opens or regains focus, so the browser does
-not need to remain open overnight.
+See [when the app checks the reading day](decisions.md#3-calculate-the-reading-day-on-demand).
 
 Keep one deployable PWA. Modules hide different reasons to change. See
-[production imports](dependencies.md), the [original audit](architecture-audit.md)
+[production imports](dependencies.md), the [audit](architecture-audit.md)
 and the [design decisions](decisions.md). For a change, use the
 [maintenance guide](maintenance.md) and [failure matrix](failure-matrix.md)
 to select regression tests. For sizing, compare [history benchmarks](performance.md)
@@ -21,7 +20,7 @@ with [emulated Firestore usage](firestore-usage.md).
 | Concern | Location | Responsibility |
 | --- | --- | --- |
 | Chapter topology | `src/domain/lists.ts` | Ten ordered, independently looping sequences and chapter lookup |
-| State machine | `src/domain/state.ts` | Day 1 defaults, reading-date calculation, rotating daily plans, contiguous continuation counts, cursor advancement, correction, and reset |
+| State machine | `src/domain/state.ts` | Day 1 defaults, reading-date calculation, rotating daily plans, contiguous continuation counts, cursor advancement and reset |
 | Backup contract | `src/domain/backup.ts` | Normalize old versions, reject invalid timelines and apply file-only recovery checks with supplied time |
 | Local persistence | `src/data/database.ts`, `device-journal.ts` | Scoped IndexedDB transactions and crash recovery for guest and UID profiles |
 | Interrupted edits | `src/RecoveryView.tsx` | Compare local alternatives, download JSON and manage recovered copies in Settings |
@@ -105,26 +104,13 @@ without making Day 24 the default for any new profile.
 For the selected state:
 
 1. Calculate the reading-date key using the configured local rollover hour.
-2. If the key has not changed, keep the active core session exactly as shown.
-3. If it changed, archive the prior session, advance each cursor by that list's
-   contiguous completed count, retain each zero-count cursor, and create one new
-   zero-count session for the current key.
-4. Persist in the active IndexedDB profile, render, and attempt an authenticated
-   cloud write when the selected state changed. If offline, later
-   reconciliation uploads the durable local revision.
-
-The number of civil dates between openings is intentionally ignored. This is
-why reopening after several days creates one session rather than a chain of
-empty missed sessions. No nightly batch job is needed or desired.
-
-Each session fixes ten base chapter IDs, a goal and a zero-based starting
-list. The default goal is 10 and the permitted range is 1–30. The number
-of chapters scheduled per list is the quotient of division by ten, plus one
-for each list within the rotating remainder. Each day with any completions
-moves the start by that remainder. The stored completion count includes all
-planned and optional chapters in one contiguous sequence. This lets History
-and backup restore reconstruct every original assignment, including days
-before a change of pace.
+2. Keep the current session if the key is the same or earlier. Moving the
+   boundary later must never rewind today's progress.
+3. For a later key, archive once. Advance each cursor by its contiguous count
+   and open one new session. The [plan rules](product-spec.md#core-model)
+   define rotation, partial days and optional chapters.
+4. Save the transition in the active IndexedDB profile before uploading.
+   Offline revisions wait for reconciliation.
 
 An early release permitted up to 100. Valid saved settings and active goals
 from 31 through 100 open at 30. Counts are unchanged, with chapters beyond
@@ -464,60 +450,20 @@ after changing them.
 
 ## Verification environments
 
-The pre-production environment is the locally served production bundle, driven
-by Playwright in a real browser. Guest-mode tests exercise the actual IndexedDB
-record and localStorage write-ahead journal across reloads; they do not replace
-durability with an in-memory fake. The Firestore emulator separately compiles
-and exercises Security Rules, and GitHub Actions repeats type checking, unit
-tests, emulator tests, the production build, browser flows, accessibility, PWA,
-and phone-overflow checks before Pages can deploy.
-
-The isolated [QA build](qa-preview-build.md) supports synthetic UI review for
-large UI changes and new features. It excludes Firebase runtime/configuration,
-account sign-in, legacy owner migration, and personal backup import. Its
-separate IndexedDB/journal namespace also protects production-like local data
-when a developer reuses a localhost origin. Normal PR verification checks both
-production and QA builds. Hosting publication is a separate, opt-in layer; this
-build alone deploys nothing and requires no credentials. The separate
-[opt-in publisher](qa-previews.md) is disabled until reviewed QA-only project,
-Hosting site, OIDC identity, and owner access approval are configured. Only a
-`qa-preview` label requests public seven-day publication; ordinary CI QA checks
-do not create an environment.
-
-After CI passes, use production only for a short signed-in smoke test covering
-the real Google Auth and Firestore boundary. QA cannot replace that check or
-ordinary production import/backup and rules-emulator tests.
+[Local setup and commands](../README.md#development) use the production
+bundle and real browser storage. The [failure matrix](failure-matrix.md)
+distinguishes real storage, simulated accounts and emulated rules. Use
+[isolated QA](qa-preview-build.md) for synthetic UI review.
+[Hosted QA](qa-previews.md) requires separate approval and credentials.
 
 ## Operations
 
-Local verification:
-
-```sh
-npm install
-npm run check
-npm run build
-npx playwright install chromium webkit
-npm run test:e2e
-npm run test:e2e:webkit
-npm run test:rules
-npm audit
-```
-
 ### Pull request verification
 
-`.github/workflows/verify-pr.yml` runs on all pull requests, including drafts
-and stacked PRs. It repeats the production verification commands with the
-same Node, Java, and Firebase CLI versions, but has only `contents: read`
-permission, does not retain checkout credentials, and never requests a
-production environment or secret. Firestore tests use the `demo-horner`
-emulator project. No Pages artifact is uploaded and no deployment job runs.
-
-The full browser suite runs twice: `test:e2e` uses Chromium with Pixel 7
-emulation, and `test:e2e:webkit` uses WebKit with iPhone 13 emulation. Both
-include persistence, desktop/tablet chapter-link behavior, accessibility, and
-service-worker cache-reload checks. This exercises the real WebKit engine with an
-emulated phone, not Safari on a physical iPhone. Production verification
-continues to use the Chromium suite.
+The [read-only PR workflow](../.github/workflows/verify-pr.yml) runs both
+browser suites and isolated QA on every PR, including drafts and stacks.
+It receives no production credentials and publishes nothing. Production
+repeats the Chromium checks before deployment.
 
 WebKit upgrades loopback HTTP assets under the production
 `upgrade-insecure-requests` CSP, so its separate preview serves the unchanged
@@ -667,37 +613,16 @@ firebase login --reauth
 sh scripts/deploy-firestore-rules.sh
 ```
 
-The live application is:
-
-```text
-https://isaiahgman.github.io/horner/
-```
-
-After a new deployment, verify the Pages workflow succeeded, open the live PWA
-on a phone-sized screen, and confirm a signed-in checkbox change reports cloud
-protection. The registered PWA checks for a new service worker when the app
-regains focus or becomes visible; the auto-update client activates the new
-worker and reloads an already-running client. For disaster recovery, sign in
-with the same Google account that owns the cloud copy or import a previously
-exported JSON backup.
-
-The public repository remains readable and forkable, but that does not grant
-write or deployment access to the original. The 2026-08-06 access audit found
-only the repository owner with direct access, with no pending invitations,
-deploy keys, or webhooks. Classic protection on `main` is enforced for
-administrators, blocks force pushes and branch deletion, and deliberately does
-not require pull requests or status checks so the established direct,
-fast-forward commit workflow still works. Keep Actions permissions minimal and
-third-party actions pinned to full commit SHAs. Repository ownership still
-depends on the GitHub account: maintain two-factor authentication or a passkey
-and offline recovery codes. Branch protection cannot prevent the authenticated
-owner, or someone who compromises that account, from deleting the repository
-itself; the secured account and independent local clone are the final recovery
-boundaries.
+Follow the [live guest check](release-safety.md#after-deploying) on
+[Pages](https://isaiahgman.github.io/horner/). The owner can check signed-in
+recovery separately. Check GitHub’s current merge requirements on the PR.
+Keep Actions permissions minimal and third-party actions pinned to full
+commit SHAs. Protect the owner account with two-factor authentication or a
+passkey and keep recovery codes offline.
 
 ## Known limitations
 
-- Rollover occurs on launch/focus, not via background execution at 4 a.m.
+- A suspended client can miss the exact boundary. Resuming rechecks the date.
 - The initial cloud seed for each account requires one Google sign-in from the
   app.
 - Clearing browser data before that first successful sign-in also clears the

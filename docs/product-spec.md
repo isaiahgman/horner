@@ -100,9 +100,7 @@ Collapsing the panel returns keyboard focus to the button that opened it. Additi
 completion is a gap-free prefix: only the next unread chapter can be added and
 only the most recently added chapter can be undone. Further groups of three are
 revealed explicitly, so a completed group never changes under a second tap.
-Another list may be continued before the other core rows are complete. A
-secondary focus mode may present the same fixed core session one chapter at a
-time; adding such a mode must keep continuation separate from the core flow.
+Another list may be continued before the other core rows are complete.
 
 History is read-only, including the most recent day. Only Today offers
 completion controls. History lists sessions the reader actually had, shows the

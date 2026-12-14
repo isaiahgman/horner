@@ -4,18 +4,8 @@ Start with the [design decisions](decisions.md) and
 [change guide](architecture.md#changing-one-feature). Keep unrelated dependency
 updates separate from behavior changes so regressions are easier to isolate.
 
-## Reviewing a change
-
-- Reproduce a failure with a synthetic profile. Keep the smallest test that
-  catches it. For an asynchronous fix, exercise a delayed response after a
-  profile change or a retry.
-- Keep reading decisions in the domain, rendering in views and storage calls
-  in adapters. After changing imports, run `npm run graph` and inspect the
-  [new edges](dependencies.md). Run `npm run check` to catch cycles, boundary
-  violations and type errors.
-- For a format change, test old records, interrupted writes and backup imports.
-  Review old installed clients against new rules. A frontend rollback cannot
-  undo writes. Follow the [release checks](release-safety.md#before-merging-a-release).
+For behavior and format changes see the [verification skill](../.agents/skills/verify-horner/SKILL.md)
+and [compatibility checks](release-safety.md#before-merging-a-release).
 
 ## Reviewing dependency updates
 
