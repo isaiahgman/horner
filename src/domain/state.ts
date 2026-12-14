@@ -335,13 +335,11 @@ export function setPlannedCompletion(
 export function completeNextAdditionalChapter(
   state: ReadingState,
   listId: ListId,
-  expectedCompletedCount?: number,
+  expectedCompletedCount: number,
 ): ReadingState {
   const currentCount = state.activeSession.completedCounts[listId];
-  if (expectedCompletedCount !== undefined) {
-    assertCompletedCount(expectedCompletedCount);
-    if (expectedCompletedCount !== currentCount) return state;
-  }
+  assertCompletedCount(expectedCompletedCount);
+  if (expectedCompletedCount !== currentCount) return state;
   if (currentCount === 0) {
     throw new Error("Complete the core chapter before reading additional chapters");
   }
@@ -357,13 +355,11 @@ export function completeNextAdditionalChapter(
 export function undoLastAdditionalChapter(
   state: ReadingState,
   listId: ListId,
-  expectedCompletedCount?: number,
+  expectedCompletedCount: number,
 ): ReadingState {
   const currentCount = state.activeSession.completedCounts[listId];
-  if (expectedCompletedCount !== undefined) {
-    assertCompletedCount(expectedCompletedCount);
-    if (expectedCompletedCount !== currentCount) return state;
-  }
+  assertCompletedCount(expectedCompletedCount);
+  if (expectedCompletedCount !== currentCount) return state;
   if (currentCount <= plannedCount(state.activeSession, listId)) return state;
   return setActiveSessionCompletedCount(state, listId, currentCount - 1);
 }
