@@ -46,6 +46,25 @@ mutations. The owner can confirm that their existing signed-in state still
 looks right and reports cloud protection; do not automate writes to their
 reading progress just to smoke-test deployment.
 
+For a repeatable guest check after Pages publishes, use the full deployed
+commit SHA from the successful production run as `DEPLOYED_SHA`. With dependencies and Playwright
+Chromium installed, run the following from the repository root.
+
+```sh
+node scripts/verify-pages.mjs "$DEPLOYED_SHA"
+```
+
+The [check](../scripts/verify-pages.mjs) opens the live Pages URL in a fresh
+mobile Chromium context. It compares the 12 characters shown in Diagnostics,
+adds and undoes extra reading, reloads and skips from Friday to Monday. A
+successful run shows the saved count, one history day, the next Gospel
+chapter and an unchanged Genesis cursor. A mismatch exits with an error.
+Check the run and the served build before retrying.
+
+The check allows only reads under the Pages site and blocks service workers.
+It leaves no account progress and covers neither installed-client updates
+nor signed-in recovery. Verify the specific change as well.
+
 The PWA checks for service-worker updates on focus/visibility, with a 30-second
 minimum between checks. The auto-update client can activate a changed worker
 and reload; offline or already-open clients may keep old code until they
