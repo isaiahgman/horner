@@ -238,6 +238,22 @@ describe("daily chapter plans", () => {
     }
   });
 
+  it("restarts at list one without losing progress for every change of goal", () => {
+    for (let from = 1; from <= MAX_DAILY_GOAL; from++) {
+      const first = setPlannedCompletion(start(from), "gospels", 0, true);
+      const rotated = rolloverIfNeeded(first, day(2));
+      const list = plannedLists(rotated.activeSession)[0]!;
+      const read = setPlannedCompletion(rotated, list, 0, true);
+      for (let to = 1; to <= MAX_DAILY_GOAL; to++) {
+        if (from === to) continue;
+        const { activeSession, cursors } = rolloverIfNeeded(setDailyGoal(read, to), day(8));
+        expect(dailyGoal(activeSession), `${from} → ${to}`).toBe(to);
+        expect(activeSession.startList ?? 0, `${from} → ${to}`).toBe(0);
+        expect(cursors[list], `${from} → ${to}`).toBe(read.cursors[list] + 1);
+      }
+    }
+  });
+
   it("changes an untouched plan immediately but defers a new goal after progress", () => {
     const rotated = rolloverIfNeeded(setPlannedCompletion(start(2), "gospels", 0, true), day(2));
     expect(setDailyGoal(rotated, 2)).toBe(rotated);
@@ -373,6 +389,7 @@ describe("reading state machine", () => {
     const undone = undoLastAdditionalChapter(withExtra, "gospels", 2);
     expect(undone.activeSession.completedCounts.gospels).toBe(1);
     expect(undone.revision).toBe(withExtra.revision + 1);
+    expect(completeNextAdditionalChapter(undone, "gospels", 2)).toBe(undone);
     expect(undoLastAdditionalChapter(undone, "gospels", 1)).toBe(undone);
     expect(setPlannedCompletion(undone, "gospels", 0, false).activeSession.completedCounts.gospels)
       .toBe(0);
