@@ -35,7 +35,7 @@ function ReadingCopy({ state, number, busy, download, action }: CopyActions & {
     <article className="setting-card recovery-copy" aria-label={`Copy ${number}`}>
       <div>
         <strong>Copy {number}</strong>
-        <p>{formatDate(activeSession.readingDate, true)}</p>
+        <p>{formatDate(activeSession.readingDate, "full")}</p>
         <p>{plannedCompletedCount(activeSession)} of {goal} read{extras > 0 && ` · +${extras} extra`}</p>
       </div>
       <div className="recovery-chapters">

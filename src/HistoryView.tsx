@@ -7,9 +7,6 @@ import { formatDate } from "./reading-format.js";
 
 const HISTORY_BATCH = 30;
 const wideQuery = "(min-width: 600px)";
-const shortDate = new Intl.DateTimeFormat(undefined, {
-  weekday: "short", month: "short", day: "numeric", year: "numeric",
-});
 
 function readingProgress(session: ReadingSession, compact = false) {
   const count = plannedCompletedCount(session);
@@ -182,7 +179,7 @@ export function HistoryView({ sessions }: {
                     {count === goal && <path d="m10 16 4 4 8-9" />}
                   </svg>
                   <span>
-                    <strong>{shortDate.format(new Date(`${day.readingDate}T12:00:00`))}</strong>
+                    <strong>{formatDate(day.readingDate, "compact")}</strong>
                     <small>{label}</small>
                   </span>
                 </button>
@@ -191,7 +188,7 @@ export function HistoryView({ sessions }: {
             {older}
           </div>
           <section id="history-detail" className="history-detail" aria-labelledby="selected-day">
-            <h3 id="selected-day" aria-live="polite">{formatDate(selected.readingDate, true)}</h3>
+            <h3 id="selected-day" aria-live="polite">{formatDate(selected.readingDate, "full")}</h3>
             <div className="history-chapters" key={selected.readingDate}><HistoryChapters session={selected} /></div>
           </section>
         </>
@@ -201,7 +198,7 @@ export function HistoryView({ sessions }: {
             <Day
               key={day.readingDate}
               session={day}
-              date={formatDate(day.readingDate, true)}
+              date={formatDate(day.readingDate, "full")}
               initiallyOpen={day.readingDate === selection}
               select={() => setSelection(day.readingDate)}
             />
