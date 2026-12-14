@@ -228,7 +228,7 @@ describe("cloud reconciliation", () => {
 
   it("treats divergent additional progress as a conflict instead of merging counts", () => {
     const base = setCompletion(createInitialState(NOW), "gospels", true);
-    const local = completeNextAdditionalChapter(base, "gospels");
+    const local = completeNextAdditionalChapter(base, "gospels", 1);
     const remote = setCompletion(base, "acts", true);
 
     expect(local.revision).toBe(remote.revision);

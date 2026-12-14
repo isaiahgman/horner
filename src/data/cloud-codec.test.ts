@@ -63,7 +63,7 @@ function completeAdditional(
 ): ReadingState {
   let next = state;
   for (let index = 0; index < amount; index += 1) {
-    next = completeNextAdditionalChapter(next, listId);
+    next = completeNextAdditionalChapter(next, listId, next.activeSession.completedCounts[listId]);
   }
   return next;
 }

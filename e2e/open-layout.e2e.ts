@@ -20,7 +20,7 @@ async function expectColumns(left: Locator, right: Locator) {
 test("History keeps the selected reading when folding and reopening", async ({ page }) => {
   const date = (day: number) => new Date(2026, 8, day, 12);
   const first = setCompletion(createInitialState(date(1)), "gospels", true);
-  const second = rolloverIfNeeded(completeNextAdditionalChapter(first, "gospels"), date(2));
+  const second = rolloverIfNeeded(completeNextAdditionalChapter(first, "gospels", 1), date(2));
   const today = rolloverIfNeeded(second, date(3));
   await page.clock.setFixedTime(date(3));
   await page.setViewportSize({ width: 713, height: 544 });

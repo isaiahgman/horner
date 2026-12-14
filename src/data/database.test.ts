@@ -448,7 +448,7 @@ describe("reading-state scopes", () => {
 
   it("recovers a v4 journal over domain v2 but ignores higher-revision masks", async () => {
     const original = stateAt(1);
-    const pending = completeNextAdditionalChapter(original, "gospels");
+    const pending = completeNextAdditionalChapter(original, "gospels", 1);
     dexieMock.records.set("guest", { id: "guest", state: { ...original, version: 2 } });
     localStorage.setItem(COUNT_GUEST_PENDING_STATE_KEY, countJournalValue(pending));
     localStorage.setItem(PREVIOUS_GUEST_PENDING_STATE_KEY, previousJournalValue(stateAt(3)));
@@ -517,7 +517,7 @@ describe("reading-state scopes", () => {
       "gospels",
       true,
     );
-    durable = completeNextAdditionalChapter(durable, "gospels");
+    durable = completeNextAdditionalChapter(durable, "gospels", 1);
     dexieMock.records.set("guest", { id: "guest", state: durable });
     localStorage.setItem(
       PREVIOUS_GUEST_PENDING_STATE_KEY,
