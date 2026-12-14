@@ -62,8 +62,10 @@ Apple Books. Below 600 CSS pixels, the date and olive grove sit above the
 readings and navigation stays at the bottom. Wider panes place the illustration,
 date, Apple Books shortcut and progress alongside the list, with navigation
 in the masthead. The navigation stays in reach while scrolling, and the
-reading summary stays visible when the window is tall enough. Short landscape
-windows use a smaller heading and illustration.
+reading summary stays visible when the window is tall enough. In wide browser
+tabs, collapsing the address bar keeps the spacing above and below navigation
+even. Installed and fullscreen views retain the device's top safe area.
+Short landscape windows use a smaller heading and illustration.
 Changing the window size preserves checked chapters and expanded lists.
 From 600 CSS pixels, Settings places account and reading preferences beside
 backup, storage and reset controls. Narrower windows stack them.
