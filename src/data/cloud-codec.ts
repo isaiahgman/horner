@@ -45,13 +45,6 @@ export interface CloudCurrentDocument {
   readonly history: readonly string[];
 }
 
-export interface CloudSessionDocument {
-  readonly schemaVersion: typeof LEGACY_CLOUD_SCHEMA_VERSION;
-  readonly readingDate: string;
-  readonly cursorIndexes: readonly number[];
-  readonly completedMask: number;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -62,14 +55,6 @@ function isDateKey(value: unknown): value is string {
   }
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
-
-function completedMask(session: ReadingSession): number {
-  return LIST_IDS.reduce(
-    (mask, listId, index) =>
-      mask | (session.completedCounts[listId] > 0 ? 1 << index : 0),
-    0,
-  );
 }
 
 function completedCountsFromMask(mask: number): ListRecord<number> {
@@ -318,15 +303,6 @@ export function encodeCloudCurrent(state: ReadingState): CloudCurrentDocument {
     throw new Error("Reading history is too large for the cloud backup");
   }
   return document;
-}
-
-export function encodeCloudSession(session: ReadingSession): CloudSessionDocument {
-  return {
-    schemaVersion: LEGACY_CLOUD_SCHEMA_VERSION,
-    readingDate: session.readingDate,
-    cursorIndexes: sessionCursorIndexes(session),
-    completedMask: completedMask(session),
-  };
 }
 
 export function decodeCloudState(
