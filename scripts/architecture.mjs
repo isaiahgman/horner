@@ -51,6 +51,30 @@ function detectCycles(graph, issues) {
 const ambient = new Set(["document", "window", "navigator", "localStorage", "sessionStorage",
   "indexedDB", "fetch", "globalThis", "process", "performance", "setTimeout", "setInterval"]);
 
+function readsImplicitInput(node) {
+  if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)) {
+    return node.expression.text === "Date" && !node.arguments?.length;
+  }
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+    return node.expression.text === "Date";
+  }
+
+  // Check the property read itself. The caller may save it for later.
+  function forbidden(owner, key) {
+    return owner && ts.isIdentifier(owner)
+      && ((owner.text === "Date" && key === "now") || (owner.text === "Math" && key === "random"));
+  }
+  if (ts.isPropertyAccessExpression(node)) return forbidden(node.expression, node.name.text);
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+    return forbidden(node.expression, node.argumentExpression.text);
+  }
+  if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name)) {
+    return node.name.elements.some(element =>
+      forbidden(node.initializer, (element.propertyName ?? element.name).text));
+  }
+  return false;
+}
+
 export function analyze(root = process.cwd()) {
   const dir = join(root, "src");
   const key = file => relative(dir, file).split(sep).join("/");
@@ -103,8 +127,7 @@ export function analyze(root = process.cwd()) {
         if (ts.isIdentifier(node) && ambient.has(node.text) && node.parent.name !== node) {
           report(node, `pass ${node.text} inputs explicitly`);
         }
-        if ((ts.isNewExpression(node) && node.expression.getText(source) === "Date" && !node.arguments?.length)
-            || (ts.isCallExpression(node) && ["Date", "Date.now", "Math.random"].includes(node.expression.getText(source)))) {
+        if (readsImplicitInput(node)) {
           report(node, "pass time and other non-deterministic inputs explicitly");
         }
       }
