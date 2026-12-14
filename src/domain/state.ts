@@ -222,32 +222,6 @@ export function createInitialState(
   };
 }
 
-/** First-chapter shortcut retained for existing callers. Use setPlannedCompletion for rows. */
-export function setCompletion(
-  state: ReadingState,
-  listId: ListId,
-  completed: boolean,
-): ReadingState {
-  const currentCount = state.activeSession.completedCounts[listId];
-  if ((currentCount > 0) === completed) {
-    return state;
-  }
-  if (!completed && currentCount > 1) {
-    throw new Error(
-      "Cannot mark the core chapter unread while additional chapters are completed",
-    );
-  }
-  return setActiveSessionCompletedCount(state, listId, completed ? 1 : 0);
-}
-
-export function toggleCompletion(state: ReadingState, listId: ListId): ReadingState {
-  return setCompletion(state, listId, !coreCompleted(state.activeSession, listId));
-}
-
-export function coreCompleted(session: ReadingSession, listId: ListId): boolean {
-  return session.completedCounts[listId] > 0;
-}
-
 export function totalCompletedCount(session: ReadingSession): number {
   return LIST_IDS.reduce(
     (total, listId) => total + session.completedCounts[listId],
@@ -388,88 +362,6 @@ export function rolloverIfNeeded(state: ReadingState, now: Date): ReadingState {
     history: [...state.history, state.activeSession].slice(
       -MAX_READING_HISTORY_SESSIONS,
     ),
-  };
-}
-
-export function undoLastRollover(state: ReadingState): ReadingState {
-  const previousSession = state.history.at(-1);
-  if (!previousSession) {
-    return state;
-  }
-  if (totalCompletedCount(state.activeSession) > 0) {
-    throw new Error("Cannot undo a rollover after the new session has progress");
-  }
-
-  const cursors = listRecord((listId) =>
-    cursorForChapter(listId, previousSession.chapters[listId]),
-  );
-  return {
-    ...state,
-    revision: nextRevision(state.revision),
-    cursors,
-    // An archived plan can exceed today's limit. Preserve every recorded
-    // completion, including chapters now counted as extra reading.
-    activeSession: dailyGoal(previousSession) > MAX_DAILY_GOAL
-      ? { ...previousSession, goal: MAX_DAILY_GOAL }
-      : previousSession,
-    history: state.history.slice(0, -1),
-  };
-}
-
-export function setPreviousSessionCompletion(
-  state: ReadingState,
-  listId: ListId,
-  completed: boolean,
-): ReadingState {
-  const previousSession = state.history.at(-1);
-  if (!previousSession) {
-    return state;
-  }
-  const previousCount = previousSession.completedCounts[listId];
-  if ((previousCount > 0) === completed) return state;
-  if (!completed && previousCount > 1) {
-    throw new Error(
-      "Cannot mark the core chapter unread while additional chapters are completed",
-    );
-  }
-  return setPreviousSessionCompletedCount(state, listId, completed ? 1 : 0);
-}
-
-export function setPreviousSessionCompletedCount(
-  state: ReadingState,
-  listId: ListId,
-  count: number,
-): ReadingState {
-  assertCompletedCount(count);
-  const previousSession = state.history.at(-1);
-  if (!previousSession || previousSession.completedCounts[listId] === count) {
-    return state;
-  }
-  if (count > 0 && plannedCount(previousSession, listId) === 0) {
-    throw new Error("Cannot complete a list outside the previous reading plan");
-  }
-  if (state.activeSession.completedCounts[listId] > 0) {
-    throw new Error("Cannot change the previous chapter after its successor has progress");
-  }
-
-  const previousCursor = cursorForChapter(listId, previousSession.chapters[listId]);
-  const cursor = advanceCursor(listId, previousCursor, count);
-  const updatedPrevious: ReadingSession = {
-    ...previousSession,
-    completedCounts: { ...previousSession.completedCounts, [listId]: count },
-  };
-  return {
-    ...state,
-    revision: nextRevision(state.revision),
-    cursors: { ...state.cursors, [listId]: cursor },
-    activeSession: {
-      ...state.activeSession,
-      chapters: {
-        ...state.activeSession.chapters,
-        [listId]: chapterAt(listId, cursor).id,
-      },
-    },
-    history: [...state.history.slice(0, -1), updatedPrevious],
   };
 }
 
