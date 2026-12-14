@@ -5,6 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const auth = vi.hoisted(() => ({
   currentUser: { uid: "synthetic-reader", emailVerified: true, providerData: [{ providerId: "google.com" }] },
 }));
+const cache = vi.hoisted(() => ({
+  memory: Symbol("memory-only"),
+  initializeFirestore: vi.fn(),
+}));
 const sdk = vi.hoisted(() => ({
   signInWithPopup: vi.fn(),
   setCustomParameters: vi.fn(),
@@ -26,8 +30,8 @@ vi.mock("firebase/firestore", () => ({
   ...sdk,
   doc: (_: unknown, ...path: string[]) => path.join("/"),
   collection: (_: unknown, ...path: string[]) => path.join("/"),
-  initializeFirestore: vi.fn(),
-  memoryLocalCache: vi.fn(),
+  initializeFirestore: cache.initializeFirestore,
+  memoryLocalCache: () => cache.memory,
   serverTimestamp: () => "synthetic-server-timestamp",
   waitForPendingWrites: vi.fn(),
   runTransaction: async (_: unknown, callback: (transaction: unknown) => Promise<boolean>) =>
@@ -54,6 +58,25 @@ beforeEach(() => {
 });
 
 describe("cloud document operations", () => {
+  it("keeps Firestore's own cache in memory on shared devices", () => {
+    expect(cache.initializeFirestore).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(), expect.objectContaining({ localCache: cache.memory }),
+    );
+  });
+
+  it.each(["profile", "legacy history"])("rejects a late %s read after switching accounts", async (stage) => {
+    sdk.getDocFromServer.mockImplementationOnce(async () => {
+      if (stage === "profile") auth.currentUser.uid = "other";
+      return snapshot(stage === "profile" ? undefined : legacyCurrent);
+    });
+    sdk.getDocsFromServer.mockImplementationOnce(async () => {
+      auth.currentUser.uid = "other";
+      return { docs: [snapshot(legacySession)] };
+    });
+    await expect(loadCloudState(USER_ID)).rejects.toThrow("reader changed");
+    expect(sdk.getDocsFromServer).toHaveBeenCalledTimes(stage === "profile" ? 0 : 1);
+  });
+
   it("asks the reader to choose an account at every explicit sign-in", async () => {
     const user = { uid: USER_ID };
     sdk.signInWithPopup.mockResolvedValue({ user });
