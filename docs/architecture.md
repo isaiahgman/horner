@@ -27,7 +27,7 @@ with [emulated Firestore usage](firestore-usage.md).
 | Cloud codec | `src/data/cloud-codec.ts` | Validated compact encoding for the atomic Firestore backup and cloud-schema migration |
 | Cloud sync | `src/data/cloud.ts` | Google sign-in, server I/O, transactional create and a memory-only Firestore cache |
 | Reader links | `src/domain/bible-links.ts` | Validated ESV.org chapter URLs |
-| Account and copy selection | `src/data/cloud-config.ts`, `reconcile.ts` | Minimal account shape, error classification, copy precedence, conflict policy and rollover after selection |
+| Account and copy selection | `src/data/cloud-config.ts`, `reconcile.ts` | Minimal account shape, error classification, copy precedence and conflict policy |
 | Profile lifecycle | `src/data/profile.ts` | Pair account and scope, open an established record or wait for verified setup. See [opening outcomes](lifecycle.md) |
 | Diagnostics | `src/sync-status.ts`, `Diagnostics.tsx` | Classify sync failures and show the active session’s last successful sync |
 | App shell | `src/App.tsx` | Own active profile, coordinate async work, persist transitions, navigate, show Settings and manage recovery |
@@ -88,11 +88,9 @@ changes. Review new edges as part of the code diff.
 At launch, the app holds interaction until Firebase restores the local
 authentication session and selects a storage profile. A signed-out browser
 loads the guest profile. A verified Google identity loads `user:{uid}`; other
-identities are signed out. Both paths load their selected device state without
-rolling it over first. An authenticated online profile reads its own server
-document, compares the two stored copies, selects the newer copy, and only then
-rolls the selected state forward. This order prevents an old computer from
-appearing newer merely because it was opened on a later date.
+identities are signed out. Signed-in readers compare stored copies before
+deriving Today. Even repeated visits on a stale computer must never
+outweigh a checkmark on a phone.
 
 Signing out changes the visible profile back to the guest scope. It does not
 delete the UID-scoped device state, so signing in again can resume it; it also
@@ -109,15 +107,17 @@ For the selected state:
 3. For a later key, archive once. Advance each cursor by its contiguous count
    and open one new session. The [plan rules](product-spec.md#core-model)
    define rotation, partial days and optional chapters.
-4. Save the transition in the active IndexedDB profile before uploading.
-   Offline revisions wait for reconciliation.
+4. Guests save rollover locally. For an account, derive Today from the
+   selected snapshot in memory. Keep that original object for the next
+   guarded save. The first edit commits Today and its change in one revision.
+   Reopening without editing skips intermediate empty days.
 
 An early release permitted up to 100. Valid saved settings and active goals
 from 31 through 100 open at 30. Counts are unchanged, with chapters beyond
 the third in a list appearing as extras. History retains each archived goal.
 The same normalization applies to device records, journals, cloud reads and
 JSON imports. Loading never increases a revision merely to reduce a goal.
-The next edit or rollover saves the capped values. Firestore requires each
+The next save persists the capped values. Firestore requires each
 new or updated active and preferred goal to be in the 1–30 range.
 
 ## Local and cloud lifecycle

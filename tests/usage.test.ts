@@ -112,7 +112,7 @@ it.skipIf(process.env.HORNER_USAGE !== "1")("counts document calls from real rea
       await saved();
     }
     const resumes = day === 3 ? 10 : 0;
-    check(`Rollover, ten checks, ${resumes} resumes`, 1 + resumes, 11);
+    check(`Rollover, ten checks, ${resumes} resumes`, 1 + resumes, 10);
   }
   await page.reload();
   await saved();

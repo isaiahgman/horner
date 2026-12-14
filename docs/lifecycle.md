@@ -10,7 +10,7 @@ reader B signs in. A repeated auth event for A counts as a new session too.
 | --- | --- |
 | Which profile owns an operation? | The auth observer in [App](../src/App.tsx) installs a fresh profile object containing the account and storage scope. A guest has no account. |
 | Can a signed-in reader use this local record? | [Profile opening](../src/data/profile.ts) returns one of the four outcomes below. |
-| Which version wins? | [Reconciliation](../src/data/reconcile.ts) compares the saved copies before applying rollover. |
+| Which version wins? | [Reconciliation](../src/data/reconcile.ts) compares only the saved copies. App derives Today from the winner. |
 | May this write commit? | [IndexedDB](../src/data/database.ts) checks the previous device version and claim. The [cloud adapter](../src/data/cloud.ts) checks the active user. [Rules](../firestore.rules) enforce ownership and revisions independently. |
 | What should the reader see? | App applies the result only while the original profile remains active. |
 

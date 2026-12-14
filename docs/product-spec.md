@@ -28,7 +28,8 @@ or create catch-up work because time passed.
   of consecutive chapters recorded for it. An unread list stays put.
 - Each list loops independently after its final chapter.
 - Opening the app after several days creates one new session, not empty sessions
-  for the skipped dates.
+  for the skipped dates. For signed-in readers, simply viewing Today on a
+  new day leaves the saved revision alone. The first edit saves that day.
 - The reading day changes at 4:00 a.m. local time by default. The hour is
   configurable from 0 through 23. A new start hour takes effect immediately.
   If the new day has already begun, Today advances once before the next tap. Moving the boundary later never rewinds

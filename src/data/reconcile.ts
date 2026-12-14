@@ -5,7 +5,6 @@ import {
   DEFAULT_DAILY_GOAL,
   dailyGoal,
   rebaseReadingState,
-  rolloverIfNeeded,
   type ReadingState,
 } from "../domain/state.js";
 
@@ -60,8 +59,6 @@ export interface ReconciliationPolicy {
   /** Guest-derived revisions cannot outrank an existing account document. */
   readonly preferExistingRemote: boolean;
   readonly chooseConflict: () => ReconciliationConflictChoice;
-  /** Read the clock after a possibly long user decision. */
-  readonly now: () => Date;
 }
 
 export function resolveLoadedCloudState(
@@ -71,14 +68,13 @@ export function resolveLoadedCloudState(
 ): ResolvedCloudState {
   if (!loaded) {
     return {
-      state: rolloverIfNeeded(local, policy.now()),
+      state: local,
       decision: "local",
       upload: true,
     };
   }
 
-  // Compare the stored copies before applying today's rollover. Otherwise an
-  // older copy can appear newer solely because it was rolled over first.
+  // Only stored snapshots participate. A displayed date cannot win a conflict.
   const decision = policy.preferExistingRemote
     ? "remote"
     : decideReconciliation(local, loaded.state);
@@ -100,10 +96,5 @@ export function resolveLoadedCloudState(
     selected = loaded.state;
   }
 
-  const rolled = rolloverIfNeeded(selected, policy.now());
-  return {
-    state: rolled,
-    decision,
-    upload: upload || rolled !== selected,
-  };
+  return { state: selected, decision, upload };
 }

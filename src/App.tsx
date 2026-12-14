@@ -48,6 +48,7 @@ import {
   DEFAULT_DAILY_GOAL,
   DEFAULT_ROLLOVER_HOUR,
   createInitialState,
+  readingForToday,
   rebaseReadingState,
   resetReadingState,
   rolloverIfNeeded,
@@ -175,7 +176,14 @@ export function App() {
   const [recovery, setRecovery] = useState<DeviceRecoveryRequired>();
   const [copies, setCopies] = useState<readonly RecoveredCopy[]>([]);
   const continuation = useContinuation();
-  const stateRef = useRef<ReadingState | undefined>(undefined);
+  // Device transactions require the exact source object, including its version token.
+  // Today can move forward on screen before a signed-in reader makes an edit.
+  const readingRef = useRef<{ source: ReadingState; today: ReadingState } | undefined>(undefined);
+  const showReading = (source: ReadingState, today = source) => {
+    readingRef.current = { source, today };
+    setState(today);
+  };
+  const showAccountReading = (source: ReadingState) => showReading(source, readingForToday(source, new Date()));
   const profileRef = useRef<ActiveProfile>(guestProfile());
   const cloudWriteRef = useRef(0);
   const localWriteRef = useRef(0);
@@ -310,7 +318,7 @@ export function App() {
       })
       .then(() => {
         if (
-          !reviewRef.current && stateRef.current === next &&
+          !reviewRef.current && readingRef.current?.source === next &&
           writeId === cloudWriteRef.current &&
           isActiveProfile(profile)
         ) {
@@ -330,24 +338,23 @@ export function App() {
       });
   };
 
-  const persistState = (next: ReadingState, queueCloudSave = true) => {
-    const previous = stateRef.current;
-    if (!previous || next === previous || reviewRef.current) return;
+  const persistState = (next: ReadingState) => {
+    const previous = readingRef.current;
+    if (!previous || next === previous.today || reviewRef.current) return;
     const profile = profileRef.current;
     const writeId = ++localWriteRef.current;
-    stateRef.current = next;
-    setState(next);
-    const uploading = profile.account && queueCloudSave &&
+    showReading(next);
+    const uploading = profile.account &&
       !cloudDataErrorRef.current && !pendingGuestAdoptionRef.current;
     if (uploading) setSyncStatus(navigator.onLine ? "syncing" : "offline");
 
     // Render immediately. Submit only edits accepted by the scoped device
     // transaction so a stale tab cannot race ahead of the cloud revision.
-    localSave.current = saveReadingState(profile.scope, next, previous)
+    localSave.current = saveReadingState(profile.scope, next, previous.source)
       .then(() => {
         if (!isActiveProfile(profile)) return;
         if (writeId === localWriteRef.current) setStorageError("");
-        if (queueCloudSave) submitCloudSave(next);
+        submitCloudSave(next);
       })
       .catch((error: unknown) => {
         if (!isActiveProfile(profile)) return;
@@ -360,19 +367,18 @@ export function App() {
       });
   };
 
-  const rolloverLocalState = (queueCloudSave = true) => {
-    if (pendingGuestAdoptionRef.current?.claimToken) return;
-    const current = stateRef.current;
-    if (current) persistState(rolloverIfNeeded(current, new Date()), queueCloudSave);
+  const showOfflineReading = () => {
+    const current = readingRef.current;
+    if (current && !pendingGuestAdoptionRef.current?.claimToken) showAccountReading(current.source);
   };
 
   const requestCloudReconciliation = (): Promise<void> => {
     const profile = profileRef.current;
-    if (!profile.account || !stateRef.current || reviewRef.current) return Promise.resolve();
+    if (!profile.account || !readingRef.current || reviewRef.current) return Promise.resolve();
     const { scope: requestedScope, account: { uid: userId } } = profile;
     if (!navigator.onLine) {
       setSyncStatus("offline");
-      rolloverLocalState(false);
+      showOfflineReading();
       return Promise.resolve();
     }
 
@@ -412,19 +418,17 @@ export function App() {
         const loaded = await withCloudTimeout(cloud.loadCloudState(userId));
         if (!isActiveProfile(profile)) return;
 
-        const local = stateRef.current;
+        const local = readingRef.current?.source;
         if (!local) return;
         const policy: ReconciliationPolicy = {
           preferExistingRemote: Boolean(guestCandidate),
           chooseConflict: () => window.confirm(
             "This device and cloud both have different progress. Press OK to keep this device, or Cancel to restore the cloud copy.",
           ) ? "local" : "remote",
-          now: () => new Date(),
         };
         const resolved = resolveLoadedCloudState(local, loaded, policy);
 
-        stateRef.current = resolved.state;
-        setState(resolved.state);
+        showAccountReading(resolved.state);
         let savedLocally = false;
         try {
           await replaceReadingState(requestedScope, resolved.state, local, guestCandidate?.claimToken);
@@ -469,8 +473,7 @@ export function App() {
           if (!isActiveProfile(profile)) return;
 
           const remoteResolved = resolveLoadedCloudState(resolved.state, appeared, policy);
-          stateRef.current = remoteResolved.state;
-          setState(remoteResolved.state);
+          showAccountReading(remoteResolved.state);
           const stored = await replaceReadingState(
             requestedScope, remoteResolved.state, resolved.state, guestCandidate.claimToken,
           ).then(() => true, () => false);
@@ -491,7 +494,7 @@ export function App() {
           cloudDataErrorRef.current = true;
           setSyncStatus("error");
           setMessage("The cloud copy could not be read safely. This device copy was kept and was not uploaded.");
-          rolloverLocalState(false);
+          showOfflineReading();
         } else if (isCloudPermissionError(error)) {
           const fallback = guestProfile();
           setSyncStatus("denied");
@@ -501,7 +504,7 @@ export function App() {
           if (isActiveProfile(fallback)) void cloud?.signOutOfCloud().catch(() => undefined);
         } else {
           setSyncStatus("offline", error);
-          rolloverLocalState(false);
+          showOfflineReading();
         }
       } finally {
         if (activeCloudReconciliationRef.current?.profile === profile) {
@@ -530,7 +533,7 @@ export function App() {
     resetDiagnostics();
     setAccount(profile.account);
     setSyncStatus(profile.account ? "syncing" : "local");
-    stateRef.current = undefined;
+    readingRef.current = undefined;
     localSave.current = undefined;
     setState(undefined);
     setIncludeGuest(false);
@@ -558,8 +561,7 @@ export function App() {
           : undefined;
         setSetupPending(result.kind === "provisional");
         if (intent) clearExplicitSignInIntent(intent);
-        stateRef.current = result.state;
-        setState(result.state);
+        showReading(result.state);
         await requestCloudReconciliation();
         return;
       }
@@ -571,8 +573,8 @@ export function App() {
       const firstVisit = !stored && !isQaPreview;
       setWelcome(firstVisit);
       // No profile exists until Start. A refresh or rollover must not skip the picker.
-      stateRef.current = firstVisit ? undefined : current;
-      setState(current);
+      if (firstVisit) setState(current);
+      else showReading(current);
       if (!firstVisit && current !== stored) {
         try {
           await replaceReadingState(profile.scope, current, stored);
@@ -662,18 +664,17 @@ export function App() {
     };
   }, []);
 
+  const refreshReadingDate = () => {
+    if (reconcilingRef.current) return false;
+    const current = readingRef.current?.today;
+    const now = new Date();
+    if (!current || readingForToday(current, now) === current) return false;
+    if (profileRef.current.account) void requestCloudReconciliation();
+    else persistState(rolloverIfNeeded(current, now));
+    return true;
+  };
+
   useEffect(() => {
-    const refreshReadingDate = () => {
-      if (reconcilingRef.current) return;
-      const current = stateRef.current;
-      if (!current || rolloverIfNeeded(current, new Date()) === current) return;
-      const user = profileRef.current.account;
-      if (user && navigator.onLine) {
-        void requestCloudReconciliation();
-      } else {
-        rolloverLocalState();
-      }
-    };
     const interval = window.setInterval(refreshReadingDate, 60_000);
     const stopRefreshEvents = watchForCloudRefreshEvents({
       documentTarget: document,
@@ -871,11 +872,9 @@ export function App() {
 
   const prepareTodayMutation = (): ReadingState | undefined => {
     if (reconcilingRef.current) return;
-    const current = stateRef.current;
+    const current = readingRef.current?.today;
     if (!current) return;
-    const rolled = rolloverIfNeeded(current, new Date());
-    if (rolled !== current) {
-      persistState(rolled);
+    if (refreshReadingDate()) {
       continuation.close();
       setReadingNotice("A new reading day has begun. Your tap was not applied; please try again.");
       return;
@@ -921,7 +920,7 @@ export function App() {
 
   const exportBackup = () => {
     try {
-      downloadBackup(stateRef.current ?? state);
+      downloadBackup(readingRef.current?.today ?? state);
       setConfirmation("Backup download started.");
     } catch {
       setMessage("Backup download could not start. Check your browser’s download settings and try again.");
@@ -955,20 +954,19 @@ export function App() {
       });
       setPreview(null);
       if (!confirmed || !isActiveProfile(profile) || reviewRef.current) return;
-      const importedState = rolloverIfNeeded(backup, new Date());
-      const current = stateRef.current;
+      const importedState = readingForToday(backup, new Date());
+      const current = readingRef.current;
       if (!current) return;
-      downloadBackup(current, "-before-import");
-      const imported = rebaseReadingState(importedState, current.revision);
+      downloadBackup(current.today, "-before-import");
+      const imported = rebaseReadingState(importedState, current.source.revision);
       try {
-        await commitReadingReplacement(profile.scope, imported, current);
+        await commitReadingReplacement(profile.scope, imported, current.source);
       } catch (error) {
         if (error instanceof DeviceConflictError && isActiveProfile(profile)) return requireReview("device");
         throw new Error("The backup could not be saved on this device. Your current reading was left unchanged.");
       }
       if (!isActiveProfile(profile)) return;
-      stateRef.current = imported;
-      setState(imported);
+      showReading(imported);
       setIncludeGuest(false);
       continuation.clear();
       setStorageError("");
@@ -989,16 +987,15 @@ export function App() {
     if (reconcilingRef.current) return;
     if (!window.confirm("Reset all reading progress and return to Day 1?")) return;
     const profile = profileRef.current;
-    const current = stateRef.current;
+    const current = readingRef.current;
     if (!current) return;
     lockInteractions();
     try {
-      downloadBackup(current, "-before-reset");
-      const fresh = resetReadingState(current, new Date());
-      await commitReadingReplacement(profile.scope, fresh, current);
+      downloadBackup(current.today, "-before-reset");
+      const fresh = resetReadingState(current.today, new Date());
+      await commitReadingReplacement(profile.scope, fresh, current.source);
       if (!isActiveProfile(profile)) return;
-      stateRef.current = fresh;
-      setState(fresh);
+      showReading(fresh);
       setIncludeGuest(false);
       continuation.clear();
       setStorageError("");
@@ -1018,7 +1015,7 @@ export function App() {
     if (isQaPreview) return;
     if (authActionRef.current || reconcilingRef.current) return;
     const profile = profileRef.current;
-    const guest = transferGuest && profile.scope === GUEST_READING_STATE_SCOPE ? stateRef.current : undefined;
+    const guest = transferGuest && profile.scope === GUEST_READING_STATE_SCOPE ? readingRef.current?.today : undefined;
     setIncludeGuest(false);
     authActionRef.current = "sign-in";
     lockInteractions();
@@ -1102,8 +1099,7 @@ export function App() {
       const created = await createGuestIfAbsent(initial);
       if (!isActiveProfile(profile)) return;
       if (created) {
-        stateRef.current = initial;
-        setState(initial);
+        showReading(initial);
         setWelcome(false);
       } else {
         await activateProfile(profile);
@@ -1237,10 +1233,10 @@ export function App() {
                 activeGoal={goal}
                 disabled={reconciling}
                 onChange={(nextGoal) => {
-                  const current = stateRef.current;
+                  const current = readingRef.current?.today;
                   if (current && !reconcilingRef.current) {
                     continuation.clear();
-                    persistState(setDailyGoal(rolloverIfNeeded(current, new Date()), nextGoal));
+                    persistState(setDailyGoal(readingForToday(current, new Date()), nextGoal));
                   }
                 }}
               />
@@ -1255,13 +1251,13 @@ export function App() {
                   value={state.settings.rolloverHour}
                   disabled={reconciling}
                   onChange={(event) => {
-                    const current = stateRef.current;
+                    const current = readingRef.current?.today;
                     if (current && !reconcilingRef.current) {
                       const configured = setReadingSettings(current, {
                         ...current.settings,
                         rolloverHour: Number(event.target.value),
                       });
-                      persistState(rolloverIfNeeded(configured, new Date()));
+                      persistState(readingForToday(configured, new Date()));
                     }
                   }}
                 >

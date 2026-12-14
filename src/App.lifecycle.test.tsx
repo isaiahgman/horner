@@ -70,11 +70,10 @@ describe("account changes during guest-adoption reconciliation", () => {
     harness.loadCloud.mockImplementation(async () => {
       if (changedGeneration) return { state: nextProfile, needsMigration: false };
       readsA += 1;
-      return readsA === 1 ? undefined : { state: remoteA, needsMigration: false };
+      return readsA === 1 ? undefined : { state: remoteA, needsMigration: true };
     });
     harness.replace.mockImplementation(async (scope: string, state: ReadingState) => {
-      if (scope === SCOPE_A && state.activeSession.chapters.gospels === "matthew:2"
-        && pauseAt === "recovery write") {
+      if (scope === SCOPE_A && state === remoteA && pauseAt === "recovery write") {
         recoveryStarted = true;
         await recoveryWrite.promise;
       }
@@ -123,13 +122,14 @@ describe("account changes during guest-adoption reconciliation", () => {
       expect(harness.stateUpdates.slice(beforeResume.updates)
         .filter(({ initial }) => initial === undefined || initial === "local")).toEqual([]);
     } else {
-      // The normal recovery still uploads its rolled-over copy to account A.
-      expect(harness.saveCloud).toHaveBeenCalledExactlyOnceWith(USER_A.uid, expect.objectContaining({
-        revision: remoteA.revision + 1,
+      // Migrate the stored copy. Only the displayed plan advances to Matthew 2.
+      expect(harness.saveCloud).toHaveBeenCalledExactlyOnceWith(USER_A.uid, remoteA);
+      expect(harness.stateUpdates).toContainEqual({ initial: undefined, value: expect.objectContaining({
+        revision: remoteA.revision,
         activeSession: expect.objectContaining({
           chapters: expect.objectContaining({ gospels: "matthew:2" }),
         }),
-      }));
+      }) });
     }
     expect(harness.clearAdoption).toHaveBeenCalledExactlyOnceWith(SCOPE_A, pendingA.claimToken);
   });
