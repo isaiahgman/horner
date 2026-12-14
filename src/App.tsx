@@ -70,7 +70,7 @@ import { StoragePreference } from "./StoragePreference.js";
 import { AppearanceSlider } from "./AppearanceSlider.js";
 import { saveAppearance, type Appearance } from "./appearance.js";
 
-type View = "today" | "history" | "settings";
+type View = (typeof navigation)[number]["id"];
 type ReviewReason = "conflict" | "setup" | "device";
 
 interface PendingGuestAdoptionGuard {
@@ -117,32 +117,31 @@ function loadCloudModule(): Promise<CloudModule> {
   return cloudModulePromise;
 }
 
-function NavIcon({ view }: { readonly view: View }) {
-  if (view === "today") {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="3.25" />
-        <path d="M12 2.75v2M12 19.25v2M2.75 12h2M19.25 12h2M5.46 5.46l1.42 1.42M17.12 17.12l1.42 1.42M18.54 5.46l-1.42 1.42M6.88 17.12l-1.42 1.42" />
-      </svg>
-    );
-  }
-  if (view === "history") {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="8.25" />
-        <path d="M12 7.75v4.7l3.2 1.85" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
+const navigation = [
+  {
+    id: "today", label: "Today",
+    icon: <>
+      <circle cx="12" cy="12" r="3.25" />
+      <path d="M12 2.75v2M12 19.25v2M2.75 12h2M19.25 12h2M5.46 5.46l1.42 1.42M17.12 17.12l1.42 1.42M18.54 5.46l-1.42 1.42M6.88 17.12l-1.42 1.42" />
+    </>,
+  },
+  {
+    id: "history", label: "History",
+    icon: <>
+      <circle cx="12" cy="12" r="8.25" />
+      <path d="M12 7.75v4.7l3.2 1.85" />
+    </>,
+  },
+  {
+    id: "settings", label: "Settings",
+    icon: <>
       <path d="M4 6.5h7M15 6.5h5M4 12h3M11 12h9M4 17.5h9M17 17.5h3" />
       <circle cx="13" cy="6.5" r="2" />
       <circle cx="9" cy="12" r="2" />
       <circle cx="15" cy="17.5" r="2" />
-    </svg>
-  );
-}
+    </>,
+  },
+] as const;
 
 export function App() {
   const [state, setState] = useState<ReadingState>();
@@ -1146,9 +1145,12 @@ export function App() {
         </svg>
         <h1>Next Ten</h1>
         <nav className="bottom-nav" data-view={view} aria-label="Main navigation">
-          <button aria-current={view === "today" ? "page" : undefined} className={view === "today" ? "active" : ""} onClick={() => navigate("today")} type="button"><NavIcon view="today" />Today</button>
-          <button aria-current={view === "history" ? "page" : undefined} className={view === "history" ? "active" : ""} onClick={() => navigate("history")} type="button"><NavIcon view="history" />History</button>
-          <button aria-current={view === "settings" ? "page" : undefined} className={view === "settings" ? "active" : ""} onClick={() => navigate("settings")} type="button"><NavIcon view="settings" />Settings</button>
+          {navigation.map(({ id, label, icon }) => (
+            <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => navigate(id)} type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg>
+              {label}
+            </button>
+          ))}
         </nav>
         <div
           className={`sync-status ${syncStatus === "denied" || syncStatus === "error" || reloadRequired ? "is-warning" : ""}`}
@@ -1184,14 +1186,14 @@ export function App() {
         {view === "settings" && (
           <section className="secondary-view settings-view">
             <h2 tabIndex={-1}>Settings</h2>
-            <div className="settings-reading">
+            <div>
               {isQaPreview ? (
                 <div className="setting-card cloud-card">
                   <strong>Synthetic QA preview.</strong>
                   <p>Reading stays in this preview’s local guest profile. Cloud accounts and personal backup imports are disabled.</p>
                 </div>
               ) : (
-                <div className={`setting-card cloud-card ${account ? "connected" : ""}`}>
+                <div className="setting-card cloud-card">
                   {account ? (
                     <>
                       <div>
@@ -1267,7 +1269,7 @@ export function App() {
                 </select>
               </div>
             </div>
-            <div className="settings-data">
+            <div>
               <section className="setting-card backup-settings" aria-labelledby="backup-title">
                 <div>
                   <h3 id="backup-title">Backup and storage</h3>

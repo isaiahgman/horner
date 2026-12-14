@@ -243,7 +243,9 @@ test("history keeps the original ten count separate from exact additional chapte
   await expect(historyCard.getByText("1 of 10 completed · +2 more")).toBeVisible();
   await historyCard.locator("summary").first().click();
   await expect(historyCard.getByText("Beyond the ten")).toBeVisible();
-  await historyCard.locator(".history-additional-group > summary").click();
+  const extras = historyCard.locator(".history-additional-group");
+  await expect(extras.locator(".additional-row")).toHaveCount(0);
+  await extras.locator("summary").click();
   await expect(historyCard.getByRole("link", {
     name: "Open additional Matthew 2 on ESV.org in a new tab",
   })).toBeVisible();
@@ -256,6 +258,8 @@ test("history keeps the original ten count separate from exact additional chapte
     await expect(historyCard.getByRole("img", { name: `Read: ${chapter}`, exact: true })).toBeVisible();
   }
   await historyCard.getByRole("img", { name: "Read: Matthew 3", exact: true }).click();
+  await extras.locator("summary").click();
+  await expect(extras.locator(".additional-row")).toHaveCount(0);
   await page.getByRole("button", { name: "Today" }).click();
   await expect(page.getByRole("checkbox", { name: "Mark read: Matthew 4" })).toBeEnabled();
 });

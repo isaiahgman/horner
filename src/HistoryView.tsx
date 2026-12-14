@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { LIST_IDS, READING_LIST_BY_ID, type ListId } from "./domain/lists.js";
 import { dailyGoal, extraCount, plannedCompletedCount, plannedCount, type ReadingSession } from "./domain/state.js";
-import { AdditionalChapterRow, SessionRows } from "./ReadingRows.js";
+import { ChapterRow, SessionRows } from "./ReadingRows.js";
 import { formatDate } from "./reading-format.js";
 
 const HISTORY_BATCH = 30;
@@ -16,68 +16,48 @@ function readingProgress(session: ReadingSession, compact = false) {
   return { count, goal, label };
 }
 
-function HistoryAdditionalReading({ session }: { readonly session: ReadingSession }) {
-  const [openLists, setOpenLists] = useState<ReadonlySet<ListId>>(() => new Set());
-  const listsWithAdditionalReading = LIST_IDS.filter(
-    (listId) => extraCount(session, listId) > 0,
-  );
-  if (listsWithAdditionalReading.length === 0) return null;
+function AdditionalList({ session, listId }: { session: ReadingSession; listId: ListId }) {
+  const [open, setOpen] = useState(false);
+  const additional = extraCount(session, listId);
+  if (!additional) return null;
+  const planned = plannedCount(session, listId);
 
   return (
-    <section className="history-additional" aria-label="Additional chapters">
-      <div className="history-additional-heading">
-        <strong>{dailyGoal(session) === 10 ? "Beyond the ten" : "Beyond the goal"}</strong>
-        <span>+{extraCount(session)}</span>
-      </div>
-      {listsWithAdditionalReading.map((listId) => {
-        const additional = extraCount(session, listId);
-        return (
-          <details
-            className="history-additional-group"
-            key={listId}
-            onToggle={(event) => {
-              const open = event.currentTarget.open;
-              setOpenLists((current) => {
-                const next = new Set(current);
-                if (open) next.add(listId);
-                else next.delete(listId);
-                return next;
-              });
-            }}
-          >
-            <summary>
-              <span>{READING_LIST_BY_ID[listId].name}</span>
-              <small>
-                +{additional} {additional === 1 ? "chapter" : "chapters"}
-                <span className="history-toggle" aria-hidden="true" />
-              </small>
-            </summary>
-            {openLists.has(listId) && (
-              <div className="additional-list is-history">
-                {Array.from({ length: additional }, (_, index) => index + plannedCount(session, listId)).map((offset) => (
-                  <AdditionalChapterRow
-                    key={offset}
-                    session={session}
-                    listId={listId}
-                    offset={offset}
-                    checked
-                    interactive={false}
-                  />
-                ))}
-              </div>
-            )}
-          </details>
-        );
-      })}
-    </section>
+    <details className="history-additional-group" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <span>{READING_LIST_BY_ID[listId].name}</span>
+        <small>
+          +{additional} {additional === 1 ? "chapter" : "chapters"}
+          <span className="history-toggle" aria-hidden="true" />
+        </small>
+      </summary>
+      {open && Array.from({ length: additional }, (_, index) => (
+        <ChapterRow
+          key={index}
+          session={session}
+          listId={listId}
+          offset={planned + index}
+          interactive={false}
+        />
+      ))}
+    </details>
   );
 }
 
 function HistoryChapters({ session }: { session: ReadingSession }) {
+  const additional = extraCount(session);
   return (
     <>
       <SessionRows session={session} interactive={false} />
-      <HistoryAdditionalReading session={session} />
+      {additional > 0 && (
+        <section className="history-additional" aria-label="Additional chapters">
+          <div className="history-additional-heading">
+            <strong>{dailyGoal(session) === 10 ? "Beyond the ten" : "Beyond the goal"}</strong>
+            <span>+{additional}</span>
+          </div>
+          {LIST_IDS.map((listId) => <AdditionalList key={listId} session={session} listId={listId} />)}
+        </section>
+      )}
     </>
   );
 }
